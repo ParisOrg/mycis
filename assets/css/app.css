@@ -1,31 +1,18 @@
 @import "tailwindcss";
 @import "basecoat-css";
-@import "flatpickr/dist/flatpickr.css";
 
-/* Mona Sans — self-hosted variable font (weight + width + optical size + italic). */
+/* Self-hosted Latin subset variable font (Mona Sans derivative, SIL OFL 1.1). */
 @font-face {
-  font-family: "Mona Sans";
-  src: url("/assets/fonts/MonaSans.woff2") format("woff2-variations"),
-       url("/assets/fonts/MonaSans.woff2") format("woff2");
-  font-weight: 200 900;
-  font-stretch: 75% 125%;
+  font-family: "MyCIS Sans";
+  src: url("/assets/fonts/mycis-sans-v1.woff2") format("woff2");
+  font-weight: 400 700;
   font-style: normal;
   font-display: swap;
 }
 
-@font-face {
-  font-family: "Mona Sans";
-  src: url("/assets/fonts/MonaSans.woff2") format("woff2-variations"),
-       url("/assets/fonts/MonaSans.woff2") format("woff2");
-  font-weight: 200 900;
-  font-stretch: 75% 125%;
-  font-style: italic;
-  font-display: swap;
-}
-
-/* Register Mona Sans as the default sans stack for Tailwind v4. */
+/* Register MyCIS Sans as the default sans stack for Tailwind v4. */
 @theme {
-  --font-sans: "Mona Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+  --font-sans: "MyCIS Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
     Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
@@ -382,7 +369,6 @@
 
   .assessment-header-title {
     @apply mt-2 text-3xl font-semibold tracking-tight text-foreground lg:text-4xl;
-    font-stretch: 90%;
     letter-spacing: -0.045em;
   }
 
@@ -546,39 +532,43 @@
     background: var(--primary);
   }
 
-  .assessment-table-wrap {
+  .assessment-queue {
     border-top: 1px solid var(--border);
     border-bottom: 1px solid var(--border);
+    --queue-cols: minmax(18rem, 1fr) 12rem 9.5rem;
   }
 
-  .assessment-table {
-    table-layout: auto;
+  .assessment-queue--selectable {
+    --queue-cols: 2.5rem minmax(18rem, 1fr) 12rem 9.5rem;
   }
 
-  .assessment-table th {
-    @apply border-b border-border bg-muted/40 px-3 py-3 text-left text-xs font-semibold uppercase text-muted-foreground;
+  .assessment-queue-header {
+    @apply hidden border-b border-border bg-muted/40 px-3 py-3 text-left text-xs font-semibold uppercase text-muted-foreground lg:grid lg:items-center lg:gap-4;
+    grid-template-columns: var(--queue-cols);
     letter-spacing: 0.14em;
   }
 
-  .assessment-table td {
-    @apply border-b border-border px-3 py-4 align-top;
-  }
-
-  .assessment-table tbody tr:hover {
-    @apply bg-accent/20;
-  }
-
-  .assessment-group-row td {
+  .assessment-group-row {
     @apply border-b border-border bg-muted/60 px-3 py-2 text-[11px] font-semibold uppercase text-muted-foreground;
     letter-spacing: 0.16em;
   }
 
-  .assessment-control-col {
-    min-width: 18rem;
+  .assessment-queue-row {
+    @apply flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-border py-4 text-sm last:border-b-0 lg:grid lg:gap-4 lg:px-3;
+    grid-template-columns: var(--queue-cols);
+  }
+
+  .assessment-queue-row:hover {
+    @apply bg-accent/20;
+  }
+
+  .assessment-queue-check {
+    @apply mt-1 shrink-0 lg:mt-0.5;
   }
 
   .assessment-control-cell {
-    @apply min-w-0;
+    @apply min-w-0 flex-1;
+    flex-basis: calc(100% - 2.5rem);
     max-width: 70ch;
   }
 
@@ -614,27 +604,29 @@
     overflow-wrap: anywhere;
   }
 
-  .assessment-control-mobile-meta {
-    @apply mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground;
+  .assessment-workflow-cell {
+    @apply flex flex-wrap items-center gap-2 text-xs text-muted-foreground lg:grid lg:items-start lg:gap-1.5 lg:text-sm;
   }
 
-  .assessment-workflow-cell,
-  .assessment-assignment-cell,
+  .assessment-assignment-cell {
+    @apply flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground lg:hidden xl:grid xl:gap-1.5 xl:text-sm xl:text-foreground;
+  }
+
+  .assessment-assignment-cell > div {
+    @apply flex items-center gap-1 xl:grid xl:gap-0.5;
+  }
+
   .assessment-date-cell {
-    @apply grid gap-1.5;
+    @apply flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground lg:grid lg:gap-1.5 lg:text-sm lg:text-foreground;
+  }
+
+  .assessment-score-cell {
+    @apply hidden text-right tabular-nums text-muted-foreground 2xl:block;
   }
 
   .assessment-cell-note {
     @apply text-xs leading-5 text-muted-foreground;
     max-width: 26ch;
-  }
-
-  .assessment-assignment-cell {
-    @apply text-sm text-foreground;
-  }
-
-  .assessment-assignment-cell > div {
-    @apply grid gap-0.5;
   }
 
   .assessment-mini-label {
@@ -650,41 +642,15 @@
     color: var(--color-amber-600);
   }
 
-  .assessment-mobile-queue {
-    border-top: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
-  }
-
-  .assessment-mobile-group {
-    @apply px-0 py-3 text-[11px] font-semibold uppercase text-muted-foreground;
-    letter-spacing: 0.16em;
-  }
-
-  .assessment-mobile-item {
-    @apply border-b border-border py-4 last:border-b-0;
-  }
-
-  .assessment-mobile-item-row {
-    @apply flex items-start gap-3;
-  }
-
-  .assessment-mobile-item-main {
-    @apply min-w-0 flex-1;
-  }
-
-  .assessment-mobile-checkbox {
-    @apply mt-1 shrink-0;
-  }
-
-  .assessment-mobile-empty {
-    @apply py-10 text-center text-sm text-muted-foreground;
-  }
-
-  .assessment-mobile-overdue {
-    color: var(--color-amber-600);
-  }
-
   @media (min-width: 80rem) {
+    .assessment-queue {
+      --queue-cols: minmax(18rem, 1fr) 12rem 11.5rem 9.5rem;
+    }
+
+    .assessment-queue--selectable {
+      --queue-cols: 2.5rem minmax(18rem, 1fr) 12rem 11.5rem 9.5rem;
+    }
+
     .assessment-focus-band {
       grid-template-columns: minmax(0, 1.25fr) minmax(20rem, 0.75fr);
       align-items: start;
@@ -695,60 +661,14 @@
       padding-left: 1.5rem;
     }
   }
-}
 
-/* Flatpickr minimal overrides for theme integration */
-.flatpickr-calendar {
-  background: var(--card);
-  border-color: var(--border);
-  color: var(--foreground);
-}
+  @media (min-width: 96rem) {
+    .assessment-queue {
+      --queue-cols: minmax(18rem, 1fr) 12rem 11.5rem 9.5rem 4rem;
+    }
 
-.flatpickr-months .flatpickr-month {
-  color: var(--foreground);
-}
-
-.flatpickr-current-month .flatpickr-monthDropdown-months {
-  background: var(--card);
-  color: var(--foreground);
-}
-
-.flatpickr-weekdays {
-  background: var(--muted);
-}
-
-.flatpickr-weekday {
-  color: var(--muted-foreground);
-}
-
-.flatpickr-day {
-  color: var(--foreground);
-}
-
-.flatpickr-day:hover {
-  background: var(--accent);
-  color: var(--accent-foreground);
-}
-
-.flatpickr-day.selected,
-.flatpickr-day.selected:hover,
-.flatpickr-day.selected:focus {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: var(--primary-foreground);
-}
-
-.flatpickr-day.today {
-  border-color: var(--primary);
-}
-
-.flatpickr-day.prevMonthDay,
-.flatpickr-day.nextMonthDay {
-  color: var(--muted-foreground);
-}
-
-.flatpickr-day.disabled,
-.flatpickr-day.disabled:hover {
-  color: var(--muted-foreground);
-  opacity: 0.5;
+    .assessment-queue--selectable {
+      --queue-cols: 2.5rem minmax(18rem, 1fr) 12rem 11.5rem 9.5rem 4rem;
+    }
+  }
 }

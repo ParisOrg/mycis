@@ -126,6 +126,35 @@ func TestProtectCSRFAcceptsValidToken(t *testing.T) {
 	}
 }
 
+func TestMaskedCSRFTokensDifferPerRenderAndBothValidate(t *testing.T) {
+	s := newTestServer(t)
+	cookie, firstToken := issueLoginPage(t, s)
+
+	e := echo.New()
+	e.Renderer = templateRenderer{templates: s.templates}
+	req := httptest.NewRequest(http.MethodGet, "/login", nil)
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	if err := s.loginPage(e.NewContext(req, rec)); err != nil {
+		t.Fatal(err)
+	}
+	secondToken := extractCSRFToken(t, rec.Body.String())
+
+	if firstToken == secondToken {
+		t.Fatal("expected distinct masked CSRF tokens across renders")
+	}
+
+	for _, token := range []string{firstToken, secondToken} {
+		form := url.Values{"csrf_token": {token}}
+		postRec := submitProtectedForm(t, s, cookie, form, func(c *echo.Context) error {
+			return c.NoContent(http.StatusNoContent)
+		})
+		if postRec.Code != http.StatusNoContent {
+			t.Fatalf("expected masked token to validate, got status %d", postRec.Code)
+		}
+	}
+}
+
 func TestRouterLoginPostRejectsMissingCSRFToken(t *testing.T) {
 	s := newTestServer(t)
 
