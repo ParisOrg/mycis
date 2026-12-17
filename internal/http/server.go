@@ -1,11 +1,11 @@
 package httpui
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"html/template"
 	"io"
 	"net/http"
-	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
@@ -49,8 +49,15 @@ func (r templateRenderer) Render(c *echo.Context, w io.Writer, page string, data
 	return tmpl.ExecuteTemplate(w, "layout", data)
 }
 
+func deriveSessionKeys(secret string) ([]byte, []byte) {
+	authKey := sha256.Sum256([]byte("mycis-session-auth:" + secret))
+	encKey := sha256.Sum256([]byte("mycis-session-enc:" + secret))
+	return authKey[:], encKey[:]
+}
+
 func NewServer(cfg config.Config, services *service.Services) (*Server, error) {
-	store := sessions.NewCookieStore([]byte(cfg.SessionKey))
+	authKey, encKey := deriveSessionKeys(cfg.SessionKey)
+	store := sessions.NewCookieStore(authKey, encKey)
 	store.Options = &sessions.Options{
 		Path:     "/",
 		HttpOnly: true,
@@ -58,6 +65,7 @@ func NewServer(cfg config.Config, services *service.Services) (*Server, error) {
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   60 * 60 * 12,
 	}
+	store.MaxAge(60 * 60 * 12)
 
 	templates, err := buildTemplateCache()
 	if err != nil {
@@ -79,14 +87,16 @@ func (s *Server) Router() http.Handler {
 	e.Use(middleware.RequestID())
 	e.Use(middleware.RequestLogger())
 	e.Use(middleware.Recover())
-	e.Use(s.withCurrentUser)
 
 	e.Static("/assets", "public/assets")
-	e.GET("/", s.handleRoot)
-	e.GET("/login", s.loginPage)
-	e.POST("/login", s.loginPost, s.protectCSRF)
 
-	auth := e.Group("")
+	app := e.Group("")
+	app.Use(s.withCurrentUser)
+	app.GET("/", s.handleRoot)
+	app.GET("/login", s.loginPage)
+	app.POST("/login", s.loginPost, s.protectCSRF)
+
+	auth := app.Group("")
 	auth.Use(s.requireAuth)
 	auth.Use(s.protectCSRF)
 	auth.POST("/logout", s.logoutPost)
@@ -146,20 +156,17 @@ func buildTemplateCache() (map[string]*template.Template, error) {
 			"statusClass":      statusClass,
 			"statusLabel":      statusLabel,
 			"scoreValue":       scoreValue,
-			"stringValue":      stringValue,
-			"uuidText":         uuidText,
-			"containsTag":      containsTag,
 			"tagLabel":         tagLabel,
-			"queryWith":        queryWith,
-			"add":              add,
 			"boolValue":        boolValue,
 			"ptrEquals":        ptrEquals,
+			"pgUUIDEquals":     pgUUIDEquals,
 			"intPtrEquals":     intPtrEquals,
 			"trimPointerText":  trimPointerText,
 			"assessmentStatus": assessmentStatus,
 			"itemPriority":     itemPriority,
 			"numericFloat":     numericFloat,
 			"daysOverdue":      daysOverdue,
+			"avatarInitial":    avatarInitial,
 		}).ParseFiles(files...)
 		if err != nil {
 			return nil, fmt.Errorf("parse template %s: %w", name, err)
@@ -212,13 +219,6 @@ func scoreValue(value *int32) string {
 	return fmt.Sprintf("%d/5", *value)
 }
 
-func stringValue(value *string) string {
-	if value == nil || strings.TrimSpace(*value) == "" {
-		return "-"
-	}
-	return *value
-}
-
 func trimPointerText(value *string) string {
 	if value == nil {
 		return ""
@@ -226,43 +226,8 @@ func trimPointerText(value *string) string {
 	return strings.TrimSpace(*value)
 }
 
-func uuidText(value pgtype.UUID) string {
-	if !value.Valid {
-		return ""
-	}
-	return uuid.UUID(value.Bytes).String()
-}
-
-func containsTag(tags []string, target string) bool {
-	for _, tag := range tags {
-		if tag == target {
-			return true
-		}
-	}
-	return false
-}
-
 func tagLabel(tag string) string {
 	return strings.ToUpper(tag)
-}
-
-func queryWith(values url.Values, key, value string) string {
-	copyValues := url.Values{}
-	for existingKey, list := range values {
-		for _, item := range list {
-			copyValues.Add(existingKey, item)
-		}
-	}
-	if value == "" {
-		copyValues.Del(key)
-	} else {
-		copyValues.Set(key, value)
-	}
-	return copyValues.Encode()
-}
-
-func add(left, right int) int {
-	return left + right
 }
 
 func boolValue(value *bool) bool {
@@ -271,6 +236,10 @@ func boolValue(value *bool) bool {
 
 func ptrEquals(value *string, expected string) bool {
 	return value != nil && *value == expected
+}
+
+func pgUUIDEquals(value pgtype.UUID, expected uuid.UUID) bool {
+	return value.Valid && value.Bytes == expected
 }
 
 func intPtrEquals(value *int32, expected int) bool {
@@ -305,4 +274,12 @@ func daysOverdue(due time.Time) int {
 		return 0
 	}
 	return int(today.Sub(dueDay).Hours() / 24)
+}
+
+func avatarInitial(name string) string {
+	runes := []rune(strings.TrimSpace(name))
+	if len(runes) == 0 {
+		return "?"
+	}
+	return strings.ToUpper(string(runes[0]))
 }

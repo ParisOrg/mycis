@@ -21,15 +21,21 @@ func (s *Server) loginPage(c *echo.Context) error {
 	if s.currentUser(c) != nil {
 		return c.Redirect(http.StatusSeeOther, "/dashboard")
 	}
-	email := strings.TrimSpace(c.QueryParam("email"))
-	if email == "" {
-		email = s.popSessionString(c, loginEmailSessionKey)
+	session, _ := s.session(c)
+	var email string
+	var dirty bool
+	if session != nil {
+		values, changed := popSessionStringsFromSession(session, loginEmailSessionKey)
+		email = values[loginEmailSessionKey]
+		dirty = changed
 	}
-	base := s.baseData(c, "Sign In", "")
+	base := s.baseDataWithSession(c, session, dirty, "Sign In", "")
+	errorMessage, remainingFlashes := extractFirstFlash(base.Flashes, "error")
+	base.Flashes = remainingFlashes
 	return s.render(c, "login", LoginPageData{
 		BaseData:     base,
 		Email:        email,
-		ErrorMessage: firstFlashMessage(base.Flashes, "error"),
+		ErrorMessage: errorMessage,
 	})
 }
 
@@ -49,6 +55,11 @@ func (s *Server) loginPost(c *echo.Context) error {
 	session, err := s.session(c)
 	if err == nil {
 		session.Values["user_id"] = user.ID.String()
+		if token, err := newCSRFToken(); err == nil {
+			session.Values[csrfTokenSessionKey] = token
+		} else {
+			delete(session.Values, csrfTokenSessionKey)
+		}
 		_ = session.Save(c.Request(), c.Response())
 	}
 
@@ -85,24 +96,28 @@ func (s *Server) changePasswordPost(c *echo.Context) error {
 		return s.redirectWithFlash(c, "/change-password", "error", "Could not read the password form.")
 	}
 
+	currentPassword := form.Get("current_password")
 	password := form.Get("password")
 	confirm := form.Get("confirm_password")
 	if password != confirm {
 		return s.redirectWithFlash(c, "/change-password", "error", "The two passwords do not match.")
 	}
-	if err := s.services.Auth.ChangePassword(c.Request().Context(), user.ID.String(), password); err != nil {
-		return s.redirectWithFlash(c, "/change-password", "error", err.Error())
+	if err := s.services.Auth.ChangePassword(c.Request().Context(), user.ID.String(), currentPassword, password); err != nil {
+		return s.redirectWithFlash(c, "/change-password", "error", flashServiceError(err, "Could not update the password."))
 	}
 	return s.redirectWithFlash(c, "/dashboard", "success", "Password updated.")
 }
 
-func firstFlashMessage(flashes []Flash, kind string) string {
-	for _, flash := range flashes {
+func extractFirstFlash(flashes []Flash, kind string) (string, []Flash) {
+	for i, flash := range flashes {
 		if flash.Kind == kind {
-			return flash.Message
+			remaining := make([]Flash, 0, len(flashes)-1)
+			remaining = append(remaining, flashes[:i]...)
+			remaining = append(remaining, flashes[i+1:]...)
+			return flash.Message, remaining
 		}
 	}
-	return ""
+	return "", flashes
 }
 
 func (s *Server) redirectLoginFailure(c *echo.Context, email, message string) error {
@@ -118,25 +133,6 @@ func (s *Server) redirectLoginFailure(c *echo.Context, email, message string) er
 		_ = session.Save(c.Request(), c.Response())
 	}
 	return c.Redirect(http.StatusSeeOther, "/login")
-}
-
-func (s *Server) popSessionString(c *echo.Context, key string) string {
-	values := s.popSessionStrings(c, key)
-	return values[key]
-}
-
-func (s *Server) popSessionStrings(c *echo.Context, keys ...string) map[string]string {
-	session, err := s.session(c)
-	if err != nil {
-		return map[string]string{}
-	}
-
-	values, changed := popSessionStringsFromSession(session, keys...)
-	if changed {
-		_ = session.Save(c.Request(), c.Response())
-	}
-
-	return values
 }
 
 func popSessionStringsFromSession(session *sessions.Session, keys ...string) (map[string]string, bool) {

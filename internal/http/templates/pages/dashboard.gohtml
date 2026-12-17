@@ -22,14 +22,12 @@
     <header class="dashboard-header">
       <div class="dashboard-header-main">
         <p class="section-heading">Assessment</p>
-        <details class="dashboard-switcher group relative inline-block">
-          <summary class="flex cursor-pointer list-none items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{{ .SelectedAssessment.Name }}</h1>
-            {{ if gt (len .Assessments) 1 }}
+        {{ if gt (len .Assessments) 1 }}
+          <details class="dashboard-switcher group relative inline-block">
+            <summary class="flex cursor-pointer list-none items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{{ .SelectedAssessment.Name }}</h1>
               <svg class="mt-1 h-5 w-5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-            {{ end }}
-          </summary>
-          {{ if gt (len .Assessments) 1 }}
+            </summary>
             <div class="dashboard-switcher-menu">
               {{ range .Assessments }}
                 <a href="/dashboard?assessment_id={{ .ID }}"
@@ -41,8 +39,10 @@
               <div class="my-1 border-t border-border"></div>
               <a href="/assessments" class="dashboard-switcher-item text-muted-foreground">All assessments →</a>
             </div>
-          {{ end }}
-        </details>
+          </details>
+        {{ else }}
+          <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{{ .SelectedAssessment.Name }}</h1>
+        {{ end }}
         <p class="dashboard-header-meta">
           {{ .SelectedAssessment.FrameworkLabel }}
           <span class="px-1.5 text-muted-foreground/50">·</span>
@@ -95,9 +95,9 @@
           <strong class="dashboard-signal-value">{{ $overview.BlockedItems }}</strong>
           <span class="dashboard-signal-note">Waiting on a blocker to clear</span>
         </a>
-        <a class="dashboard-signal {{ if gt .UnassignedItems 0 }}dashboard-signal--alert{{ end }}" href="{{ $assessmentPath }}?unassigned=1">
+        <a class="dashboard-signal {{ if gt $overview.UnassignedItems 0 }}dashboard-signal--alert{{ end }}" href="{{ $assessmentPath }}?unassigned=1">
           <span class="dashboard-signal-label">Unassigned owner</span>
-          <strong class="dashboard-signal-value">{{ .UnassignedItems }}</strong>
+          <strong class="dashboard-signal-value">{{ $overview.UnassignedItems }}</strong>
           <span class="dashboard-signal-note">Still missing a named owner</span>
         </a>
         <a class="dashboard-signal {{ if gt $overview.ReadyForReviewItems 0 }}dashboard-signal--active{{ end }}" href="{{ $assessmentPath }}?status=ready_for_review">

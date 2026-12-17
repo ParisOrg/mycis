@@ -1,6 +1,8 @@
 package httpui
 
 import (
+	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"mycis/internal/db"
+	"mycis/internal/service"
 )
 
 func TestBuildGroupOptionsUsesFrameworkSortOrder(t *testing.T) {
@@ -235,4 +238,66 @@ func TestCanEditItem(t *testing.T) {
 
 func uuidToPG(id uuid.UUID) pgtype.UUID {
 	return pgtype.UUID{Bytes: id, Valid: true}
+}
+
+func TestReadItemUpdateInputRejectsMalformedScore(t *testing.T) {
+	srv := &Server{}
+	form := url.Values{
+		"status":   {"in_progress"},
+		"priority": {"medium"},
+		"due_date": {"2026-04-09"},
+		"score":    {"not-a-number"},
+	}
+
+	if _, err := srv.readItemUpdateInput(form, uuid.New(), true); err == nil {
+		t.Fatal("expected malformed score error")
+	}
+}
+
+func TestAvatarInitialHandlesUTF8AndEmpty(t *testing.T) {
+	t.Parallel()
+
+	if got := avatarInitial("Łukasz"); got != "Ł" {
+		t.Fatalf("got %q want %q", got, "Ł")
+	}
+	if got := avatarInitial("  alice"); got != "A" {
+		t.Fatalf("got %q want %q", got, "A")
+	}
+	if got := avatarInitial("   "); got != "?" {
+		t.Fatalf("got %q want %q", got, "?")
+	}
+}
+
+func TestBuildDashboardFocusCompletedAssessmentSkipsThinnestGroup(t *testing.T) {
+	t.Parallel()
+
+	focus := buildDashboardFocus(service.DashboardData{
+		Overview: db.GetDashboardOverviewRow{TotalItems: 2, CompletedItems: 2},
+		ByGroup: []db.ListDashboardGroupCompletionRow{
+			{GroupCode: "1", TotalItems: 2, CompletedItems: 2},
+		},
+	}, "/assessments/123")
+
+	if focus.ActionHref != "/assessments/123" {
+		t.Fatalf("expected default assessment link when all groups complete, got %q", focus.ActionHref)
+	}
+}
+
+func TestFlashServiceErrorHidesInternalErrors(t *testing.T) {
+	t.Parallel()
+
+	validationErr := fmt.Errorf("%w: score must be between 1 and 5", service.ErrInvalidInput)
+	if got := flashServiceError(validationErr, "fallback"); got != validationErr.Error() {
+		t.Fatalf("expected validation error message, got %q", got)
+	}
+
+	conflictErr := fmt.Errorf("%w: email already exists", service.ErrConflict)
+	if got := flashServiceError(conflictErr, "fallback"); got != conflictErr.Error() {
+		t.Fatalf("expected conflict error message, got %q", got)
+	}
+
+	internalErr := errors.New("pq: relation \"users\" does not exist")
+	if got := flashServiceError(internalErr, "Could not save."); got != "Could not save." {
+		t.Fatalf("expected generic fallback for internal error, got %q", got)
+	}
 }

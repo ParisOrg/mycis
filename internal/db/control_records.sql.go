@@ -12,50 +12,112 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const bulkAssignControlRecordOwner = `-- name: BulkAssignControlRecordOwner :exec
-UPDATE control_records
-SET owner_user_id = $2,
-    updated_at = NOW()
-WHERE id = ANY(
-  SELECT ai.control_record_id
+const bulkAssignControlRecordOwner = `-- name: BulkAssignControlRecordOwner :many
+WITH updated_controls AS (
+  UPDATE control_records cr
+  SET owner_user_id = $1,
+      updated_at = NOW()
   FROM assessment_items ai
-  WHERE ai.assessment_id = $3
-    AND ai.id = ANY($1::uuid[])
+  WHERE ai.control_record_id = cr.id
+    AND ai.assessment_id = $2::uuid
+    AND ai.id = ANY($3::uuid[])
+  RETURNING ai.id
+),
+touched_items AS (
+  UPDATE assessment_items ai
+  SET updated_by = $4,
+      updated_at = NOW()
+  FROM updated_controls uc
+  WHERE ai.id = uc.id
+  RETURNING ai.id
 )
+SELECT id FROM touched_items
 `
 
 type BulkAssignControlRecordOwnerParams struct {
-	Column1      []uuid.UUID `json:"column_1"`
 	OwnerUserID  pgtype.UUID `json:"owner_user_id"`
 	AssessmentID uuid.UUID   `json:"assessment_id"`
+	ItemIds      []uuid.UUID `json:"item_ids"`
+	UpdatedBy    pgtype.UUID `json:"updated_by"`
 }
 
-func (q *Queries) BulkAssignControlRecordOwner(ctx context.Context, arg BulkAssignControlRecordOwnerParams) error {
-	_, err := q.db.Exec(ctx, bulkAssignControlRecordOwner, arg.Column1, arg.OwnerUserID, arg.AssessmentID)
-	return err
+func (q *Queries) BulkAssignControlRecordOwner(ctx context.Context, arg BulkAssignControlRecordOwnerParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, bulkAssignControlRecordOwner,
+		arg.OwnerUserID,
+		arg.AssessmentID,
+		arg.ItemIds,
+		arg.UpdatedBy,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-const bulkAssignControlRecordReviewer = `-- name: BulkAssignControlRecordReviewer :exec
-UPDATE control_records
-SET reviewer_user_id = $2,
-    updated_at = NOW()
-WHERE id = ANY(
-  SELECT ai.control_record_id
+const bulkAssignControlRecordReviewer = `-- name: BulkAssignControlRecordReviewer :many
+WITH updated_controls AS (
+  UPDATE control_records cr
+  SET reviewer_user_id = $1,
+      updated_at = NOW()
   FROM assessment_items ai
-  WHERE ai.assessment_id = $3
-    AND ai.id = ANY($1::uuid[])
+  WHERE ai.control_record_id = cr.id
+    AND ai.assessment_id = $2::uuid
+    AND ai.id = ANY($3::uuid[])
+  RETURNING ai.id
+),
+touched_items AS (
+  UPDATE assessment_items ai
+  SET updated_by = $4,
+      updated_at = NOW()
+  FROM updated_controls uc
+  WHERE ai.id = uc.id
+  RETURNING ai.id
 )
+SELECT id FROM touched_items
 `
 
 type BulkAssignControlRecordReviewerParams struct {
-	Column1        []uuid.UUID `json:"column_1"`
 	ReviewerUserID pgtype.UUID `json:"reviewer_user_id"`
 	AssessmentID   uuid.UUID   `json:"assessment_id"`
+	ItemIds        []uuid.UUID `json:"item_ids"`
+	UpdatedBy      pgtype.UUID `json:"updated_by"`
 }
 
-func (q *Queries) BulkAssignControlRecordReviewer(ctx context.Context, arg BulkAssignControlRecordReviewerParams) error {
-	_, err := q.db.Exec(ctx, bulkAssignControlRecordReviewer, arg.Column1, arg.ReviewerUserID, arg.AssessmentID)
-	return err
+func (q *Queries) BulkAssignControlRecordReviewer(ctx context.Context, arg BulkAssignControlRecordReviewerParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, bulkAssignControlRecordReviewer,
+		arg.ReviewerUserID,
+		arg.AssessmentID,
+		arg.ItemIds,
+		arg.UpdatedBy,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const copyControlRecordsFromPreviousAssessment = `-- name: CopyControlRecordsFromPreviousAssessment :exec
@@ -109,51 +171,6 @@ type CreateControlRecordsForAssessmentParams struct {
 func (q *Queries) CreateControlRecordsForAssessment(ctx context.Context, arg CreateControlRecordsForAssessmentParams) error {
 	_, err := q.db.Exec(ctx, createControlRecordsForAssessment, arg.AssessmentID, arg.FrameworkID)
 	return err
-}
-
-const getControlRecord = `-- name: GetControlRecord :one
-SELECT id, assessment_id, framework_item_id, owner_user_id, reviewer_user_id, notes, is_not_applicable, created_at, updated_at FROM control_records WHERE id = $1
-`
-
-func (q *Queries) GetControlRecord(ctx context.Context, id uuid.UUID) (ControlRecord, error) {
-	row := q.db.QueryRow(ctx, getControlRecord, id)
-	var i ControlRecord
-	err := row.Scan(
-		&i.ID,
-		&i.AssessmentID,
-		&i.FrameworkItemID,
-		&i.OwnerUserID,
-		&i.ReviewerUserID,
-		&i.Notes,
-		&i.IsNotApplicable,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getControlRecordByAssessmentItem = `-- name: GetControlRecordByAssessmentItem :one
-SELECT cr.id, cr.assessment_id, cr.framework_item_id, cr.owner_user_id, cr.reviewer_user_id, cr.notes, cr.is_not_applicable, cr.created_at, cr.updated_at
-FROM control_records cr
-JOIN assessment_items ai ON ai.control_record_id = cr.id
-WHERE ai.id = $1
-`
-
-func (q *Queries) GetControlRecordByAssessmentItem(ctx context.Context, id uuid.UUID) (ControlRecord, error) {
-	row := q.db.QueryRow(ctx, getControlRecordByAssessmentItem, id)
-	var i ControlRecord
-	err := row.Scan(
-		&i.ID,
-		&i.AssessmentID,
-		&i.FrameworkItemID,
-		&i.OwnerUserID,
-		&i.ReviewerUserID,
-		&i.Notes,
-		&i.IsNotApplicable,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
 }
 
 const updateControlRecordNotes = `-- name: UpdateControlRecordNotes :exec

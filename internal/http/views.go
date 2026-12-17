@@ -1,8 +1,6 @@
 package httpui
 
 import (
-	"net/url"
-
 	"mycis/internal/db"
 	"mycis/internal/service"
 )
@@ -19,7 +17,6 @@ type BaseData struct {
 	CurrentUser     *db.User
 	CSRFToken       string
 	Flashes         []Flash
-	Query           url.Values
 	HideHeaderTitle bool
 }
 
@@ -39,7 +36,6 @@ type DashboardPageData struct {
 	SelectedAssessment *db.ListAssessmentsRow
 	Dashboard          *service.DashboardData
 	Focus              DashboardFocus
-	UnassignedItems    int
 }
 
 type DashboardFocus struct {
@@ -75,7 +71,6 @@ type GroupOption struct {
 type AssessmentDetailPageData struct {
 	BaseData
 	Assessment          db.GetAssessmentByIDRow
-	Items               []db.ListAssessmentItemsRow
 	Users               []db.User
 	Groups              []GroupOption
 	Tags                []string
@@ -100,8 +95,6 @@ type AssessmentWorkspaceStats struct {
 	OverdueItems        int
 	BlockedItems        int
 	UnassignedItems     int
-	HighPriorityItems   int
-	ValidatedItems      int
 }
 
 type AssessmentWorkspaceFocus struct {

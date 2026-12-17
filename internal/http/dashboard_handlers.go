@@ -2,7 +2,7 @@ package httpui
 
 import (
 	"fmt"
-	"net/http"
+	"net/url"
 	"sort"
 
 	"github.com/labstack/echo/v5"
@@ -13,7 +13,7 @@ import (
 func (s *Server) dashboardPage(c *echo.Context) error {
 	assessments, err := s.services.Assessments.ListAssessments(c.Request().Context())
 	if err != nil {
-		return c.String(http.StatusInternalServerError, err.Error())
+		return renderServiceError(c, err)
 	}
 
 	data := DashboardPageData{
@@ -32,7 +32,7 @@ func (s *Server) dashboardPage(c *echo.Context) error {
 
 	dashboard, err := s.services.Dashboard.Get(c.Request().Context(), selected.ID)
 	if err != nil {
-		return c.String(http.StatusInternalServerError, err.Error())
+		return renderServiceError(c, err)
 	}
 
 	// Sort groups worst-first so the dashboard answers "where is this assessment bleeding"
@@ -62,16 +62,14 @@ func (s *Server) dashboardPage(c *echo.Context) error {
 	})
 
 	assessmentPath := "/assessments/" + selected.ID.String()
-	unassignedItems := int(dashboard.Overview.UnassignedItems)
 
 	data.SelectedAssessment = selected
 	data.Dashboard = &dashboard
-	data.UnassignedItems = unassignedItems
-	data.Focus = buildDashboardFocus(dashboard, unassignedItems, assessmentPath)
+	data.Focus = buildDashboardFocus(dashboard, assessmentPath)
 	return s.render(c, "dashboard", data)
 }
 
-func buildDashboardFocus(dashboard service.DashboardData, unassignedItems int, assessmentPath string) DashboardFocus {
+func buildDashboardFocus(dashboard service.DashboardData, assessmentPath string) DashboardFocus {
 	overview := dashboard.Overview
 
 	switch {
@@ -91,10 +89,10 @@ func buildDashboardFocus(dashboard service.DashboardData, unassignedItems int, a
 			ActionLabel: "Open blocked work",
 			ActionHref:  assessmentPath + "?status=blocked",
 		}
-	case unassignedItems > 0:
+	case overview.UnassignedItems > 0:
 		return DashboardFocus{
 			Kicker:      "Create ownership",
-			Title:       fmt.Sprintf("%d controls still need an owner.", unassignedItems),
+			Title:       fmt.Sprintf("%d controls still need an owner.", overview.UnassignedItems),
 			Body:        "Assignment is the fastest way to turn this cycle into a working queue. Claim a slice, assign owners, and then let dates follow the real plan.",
 			ActionLabel: "Open unassigned work",
 			ActionHref:  assessmentPath + "?unassigned=1",
@@ -107,14 +105,14 @@ func buildDashboardFocus(dashboard service.DashboardData, unassignedItems int, a
 			ActionLabel: "Open review queue",
 			ActionHref:  assessmentPath + "?status=ready_for_review",
 		}
-	case len(dashboard.ByGroup) > 0:
+	case len(dashboard.ByGroup) > 0 && dashboard.ByGroup[0].CompletedItems < dashboard.ByGroup[0].TotalItems:
 		group := dashboard.ByGroup[0]
 		return DashboardFocus{
 			Kicker:      "Advance the cycle",
 			Title:       fmt.Sprintf("Group %s is the thinnest part of the assessment.", group.GroupCode),
 			Body:        "Nothing urgent is stalling the queue. Move the lowest-completion group next so progress stays visible and uneven coverage does not spread.",
-			ActionLabel: "Open assessment",
-			ActionHref:  assessmentPath,
+			ActionLabel: "Open group",
+			ActionHref:  assessmentPath + "?group=" + url.QueryEscape(group.GroupCode),
 		}
 	default:
 		return DashboardFocus{
@@ -130,7 +128,7 @@ func buildDashboardFocus(dashboard service.DashboardData, unassignedItems int, a
 func (s *Server) frameworksPage(c *echo.Context) error {
 	frameworks, err := s.services.Frameworks.ListFrameworks(c.Request().Context())
 	if err != nil {
-		return c.String(http.StatusInternalServerError, err.Error())
+		return renderServiceError(c, err)
 	}
 
 	data := FrameworksPageData{
@@ -146,7 +144,7 @@ func (s *Server) frameworksPage(c *echo.Context) error {
 
 	groups, err := s.services.Frameworks.ListGroupsByFramework(c.Request().Context(), selected.ID.String())
 	if err != nil {
-		return c.String(http.StatusInternalServerError, err.Error())
+		return renderServiceError(c, err)
 	}
 
 	data.SelectedFramework = selected
@@ -157,7 +155,7 @@ func (s *Server) frameworksPage(c *echo.Context) error {
 func (s *Server) assessmentsPage(c *echo.Context) error {
 	assessments, err := s.services.Assessments.ListAssessments(c.Request().Context())
 	if err != nil {
-		return c.String(http.StatusInternalServerError, err.Error())
+		return renderServiceError(c, err)
 	}
 
 	return s.render(c, "assessments", AssessmentsPageData{

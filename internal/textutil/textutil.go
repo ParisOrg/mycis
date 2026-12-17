@@ -16,5 +16,5 @@ func TrimPtr(value string) *string {
 }
 
 func ParseDateOnly(value string) (time.Time, error) {
-	return time.Parse(DateLayout, value)
+	return time.Parse(DateLayout, strings.TrimSpace(value))
 }

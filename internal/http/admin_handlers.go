@@ -9,6 +9,7 @@ import (
 	"mycis/internal/db"
 	"mycis/internal/service"
 
+	"github.com/gorilla/sessions"
 	"github.com/labstack/echo/v5"
 )
 
@@ -31,16 +32,17 @@ func (s *Server) usersPage(c *echo.Context) error {
 
 	users, err := s.services.Auth.ListUsers(c.Request().Context())
 	if err != nil {
-		return c.String(http.StatusInternalServerError, err.Error())
+		return renderServiceError(c, err)
 	}
-	createUserForm, createUserDialogOpen := s.popCreateUserFormState(c)
+	session, _ := s.session(c)
+	createUserForm, createUserDialogOpen, createChanged := popCreateUserFormStateFromSession(session)
 	if createUserForm.Role == "" {
 		createUserForm.Role = string(db.UserRoleEditor)
 	}
-	editUserForm, editUserDialogOpen := s.popEditUserFormState(c)
+	editUserForm, editUserDialogOpen, editChanged := popEditUserFormStateFromSession(session)
 
 	return s.render(c, "users", UsersPageData{
-		BaseData:             s.baseData(c, "Users", "users"),
+		BaseData:             s.baseDataWithSession(c, session, createChanged || editChanged, "Users", "users"),
 		Users:                users,
 		Roles:                db.AllUserRoles(),
 		CreateUserDialogOpen: createUserDialogOpen,
@@ -67,7 +69,7 @@ func (s *Server) userCreatePost(c *echo.Context) error {
 
 	user, password, err := s.services.Auth.CreateUser(c.Request().Context(), form.Get("name"), form.Get("email"), role)
 	if err != nil {
-		return s.redirectUserCreateFailure(c, form, err.Error())
+		return s.redirectUserCreateFailure(c, form, flashServiceError(err, "Could not create the user."))
 	}
 	return s.redirectWithFlash(c, "/admin/users", "success", fmt.Sprintf("Created %s. Temporary password: %s", user.Email, password))
 }
@@ -88,13 +90,14 @@ func (s *Server) userUpdatePost(c *echo.Context) error {
 	}
 
 	user, err := s.services.Auth.UpdateUser(c.Request().Context(), service.UpdateUserInput{
+		ActorID:  s.currentUser(c).ID,
 		ID:       form.Get("user_id"),
 		Name:     form.Get("name"),
 		Role:     role,
 		Password: form.Get("password"),
 	})
 	if err != nil {
-		return s.redirectUserUpdateFailure(c, form, err.Error())
+		return s.redirectUserUpdateFailure(c, form, flashServiceError(err, "Could not update the user."))
 	}
 
 	message := fmt.Sprintf("Updated %s.", user.Email)
@@ -122,9 +125,12 @@ func (s *Server) redirectUserCreateFailure(c *echo.Context, form url.Values, mes
 	return c.Redirect(http.StatusSeeOther, "/admin/users")
 }
 
-func (s *Server) popCreateUserFormState(c *echo.Context) (UserCreateFormData, bool) {
-	values := s.popSessionStrings(
-		c,
+func popCreateUserFormStateFromSession(session *sessions.Session) (UserCreateFormData, bool, bool) {
+	if session == nil {
+		return UserCreateFormData{}, false, false
+	}
+	values, changed := popSessionStringsFromSession(
+		session,
 		createUserOpenSessionKey,
 		createUserNameSessionKey,
 		createUserEmailSessionKey,
@@ -136,7 +142,7 @@ func (s *Server) popCreateUserFormState(c *echo.Context) (UserCreateFormData, bo
 		Name:  values[createUserNameSessionKey],
 		Email: values[createUserEmailSessionKey],
 		Role:  values[createUserRoleSessionKey],
-	}, open
+	}, open, changed
 }
 
 func (s *Server) redirectUserUpdateFailure(c *echo.Context, form url.Values, message string) error {
@@ -158,9 +164,12 @@ func (s *Server) redirectUserUpdateFailure(c *echo.Context, form url.Values, mes
 	return c.Redirect(http.StatusSeeOther, "/admin/users")
 }
 
-func (s *Server) popEditUserFormState(c *echo.Context) (UserEditFormData, bool) {
-	values := s.popSessionStrings(
-		c,
+func popEditUserFormStateFromSession(session *sessions.Session) (UserEditFormData, bool, bool) {
+	if session == nil {
+		return UserEditFormData{}, false, false
+	}
+	values, changed := popSessionStringsFromSession(
+		session,
 		editUserOpenSessionKey,
 		editUserIDSessionKey,
 		editUserNameSessionKey,
@@ -174,5 +183,5 @@ func (s *Server) popEditUserFormState(c *echo.Context) (UserEditFormData, bool) 
 		Name:  values[editUserNameSessionKey],
 		Email: values[editUserEmailSessionKey],
 		Role:  values[editUserRoleSessionKey],
-	}, open
+	}, open, changed
 }

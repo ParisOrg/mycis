@@ -1,7 +1,6 @@
 import "basecoat-css/basecoat";
 import "basecoat-css/sidebar";
 import "basecoat-css/dropdown-menu";
-import "basecoat-css/select";
 import "basecoat-css/toast";
 import flatpickr from "flatpickr";
 
@@ -66,15 +65,6 @@ function bindDialogs() {
   document.querySelectorAll("[data-dialog-open]").forEach((trigger) => {
     trigger.addEventListener("click", () => {
       openDialog(document.getElementById(trigger.dataset.dialogOpen));
-    });
-  });
-
-  document.querySelectorAll("[data-dialog-close]").forEach((trigger) => {
-    trigger.addEventListener("click", () => {
-      const target = trigger.dataset.dialogClose
-        ? document.getElementById(trigger.dataset.dialogClose)
-        : trigger.closest("dialog");
-      closeDialog(target);
     });
   });
 
@@ -156,7 +146,7 @@ function bindBulkSelection(form, checkboxes, toggle, countNode, bar) {
 
   if (toggle) {
     toggle.addEventListener("change", () => {
-      activeCheckboxes().forEach((checkbox) => {
+      checkboxes.forEach((checkbox) => {
         checkbox.checked = toggle.checked;
       });
       refreshBulkState();
@@ -165,6 +155,11 @@ function bindBulkSelection(form, checkboxes, toggle, countNode, bar) {
 
   checkboxes.forEach((checkbox) => {
     checkbox.addEventListener("change", () => {
+      checkboxes.forEach((other) => {
+        if (other !== checkbox && other.value === checkbox.value) {
+          other.checked = checkbox.checked;
+        }
+      });
       refreshBulkState();
     });
   });
@@ -185,24 +180,40 @@ function bindBulkSelection(form, checkboxes, toggle, countNode, bar) {
 
 function bindBulkSubmit(form) {
   const actionInput = form.querySelector('input[name="action"]');
+  const actionFields = [...form.querySelectorAll("[data-bulk-action]")];
   let lastChanged = null;
 
-  form.querySelectorAll("[data-bulk-action]").forEach((field) => {
+  actionFields.forEach((field) => {
     field.addEventListener("change", () => {
       lastChanged = field;
+      if (field.value) {
+        actionFields.forEach((other) => {
+          if (other !== field) {
+            other.value = "";
+            if (other._flatpickr) {
+              other._flatpickr.clear();
+            }
+          }
+        });
+      }
     });
   });
 
   form.addEventListener("submit", (event) => {
-    if (!lastChanged || !lastChanged.value) {
+    const activeField =
+      lastChanged && lastChanged.value
+        ? lastChanged
+        : actionFields.find((field) => field.value);
+
+    if (!activeField || !actionInput) {
       event.preventDefault();
       return;
     }
 
-    actionInput.value = lastChanged.dataset.bulkAction;
-    const hiddenField = form.querySelector(`input[name="${lastChanged.dataset.bulkField}"]`);
+    actionInput.value = activeField.dataset.bulkAction;
+    const hiddenField = form.querySelector(`input[name="${activeField.dataset.bulkField}"]`);
     if (hiddenField) {
-      hiddenField.value = lastChanged.value;
+      hiddenField.value = activeField.value;
     }
   });
 }
@@ -224,22 +235,13 @@ function bindDatePickers() {
   const dateFields = document.querySelectorAll("[data-flatpickr]");
   if (dateFields.length === 0) return;
 
-  const isDark = document.documentElement.classList.contains("dark");
-
   const commonConfig = {
     dateFormat: "Y-m-d",
     allowInput: true,
-    theme: isDark ? "dark" : undefined,
   };
 
   dateFields.forEach((field) => {
-    const config = { ...commonConfig };
-
-    if (field.dataset.flatpickrMin) {
-      config.minDate = field.dataset.flatpickrMin;
-    }
-
-    const fp = flatpickr(field, config);
+    const fp = flatpickr(field, { ...commonConfig });
 
     if (field.dataset.flatpickrSync) {
       const syncTarget = document.querySelector(field.dataset.flatpickrSync);

@@ -20,7 +20,7 @@ func (s *Server) assessmentNewPage(c *echo.Context) error {
 
 	frameworks, err := s.services.Frameworks.ListFrameworks(c.Request().Context())
 	if err != nil {
-		return c.String(http.StatusInternalServerError, err.Error())
+		return renderServiceError(c, err)
 	}
 
 	return s.render(c, "assessment_new", AssessmentNewPageData{
@@ -60,7 +60,7 @@ func (s *Server) assessmentCreatePost(c *echo.Context) error {
 		DueDate:     dueDate,
 	})
 	if err != nil {
-		return s.redirectWithFlash(c, "/assessments/new", "error", err.Error())
+		return s.redirectWithFlash(c, "/assessments/new", "error", flashServiceError(err, "Could not create the assessment."))
 	}
 
 	return s.redirectWithFlash(c, "/assessments/"+assessment.ID.String(), "success", "Assessment created.")
@@ -89,7 +89,7 @@ func (s *Server) assessmentDetailPage(c *echo.Context) error {
 
 	users, err := s.services.Auth.ListUsers(c.Request().Context())
 	if err != nil {
-		return c.String(http.StatusInternalServerError, err.Error())
+		return renderServiceError(c, err)
 	}
 
 	groups := buildGroupOptions(allItems)
@@ -101,7 +101,6 @@ func (s *Server) assessmentDetailPage(c *echo.Context) error {
 	return s.render(c, "assessment_show", AssessmentDetailPageData{
 		BaseData:            s.baseData(c, assessment.Name, "assessments"),
 		Assessment:          assessment,
-		Items:               items,
 		Users:               users,
 		Groups:              groups,
 		Tags:                tags,
@@ -193,9 +192,6 @@ func buildAssessmentWorkspaceStats(allItems, visibleItems []db.ListAssessmentIte
 		if item.Status == db.AssessmentItemStatusBlocked {
 			stats.BlockedItems++
 		}
-		if item.Status == db.AssessmentItemStatusValidated {
-			stats.ValidatedItems++
-		}
 		if boolValue(item.IsOverdue) {
 			stats.OverdueItems++
 		}
@@ -203,9 +199,6 @@ func buildAssessmentWorkspaceStats(allItems, visibleItems []db.ListAssessmentIte
 			item.Status != db.AssessmentItemStatusValidated &&
 			item.Status != db.AssessmentItemStatusNotApplicable {
 			stats.UnassignedItems++
-		}
-		if item.Priority == db.ItemPriorityHigh || item.Priority == db.ItemPriorityCritical {
-			stats.HighPriorityItems++
 		}
 	}
 
@@ -338,13 +331,13 @@ func (s *Server) assessmentBulkPost(c *echo.Context) error {
 	case "set_priority":
 		priority, err := service.ParseItemPriority(form.Get("priority"))
 		if err != nil {
-			return s.redirectWithFlash(c, "/assessments/"+assessmentID, "error", err.Error())
+			return s.redirectWithFlash(c, "/assessments/"+assessmentID, "error", flashServiceError(err, "Select a valid priority."))
 		}
 		input.Priority = &priority
 	}
 
 	if err := s.services.Assessments.BulkUpdateItems(c.Request().Context(), *s.currentUser(c), input); err != nil {
-		return s.redirectWithFlash(c, "/assessments/"+assessmentID, "error", err.Error())
+		return s.redirectWithFlash(c, "/assessments/"+assessmentID, "error", flashServiceError(err, "Could not apply the bulk update."))
 	}
 
 	return s.redirectWithFlash(c, "/assessments/"+assessmentID, "success", "Bulk update applied.")
@@ -398,7 +391,7 @@ func (s *Server) assessmentCyclePost(c *echo.Context) error {
 		DueDate:              dueDate,
 	})
 	if err != nil {
-		return s.redirectWithFlash(c, "/assessments/"+assessmentID+"/cycle", "error", err.Error())
+		return s.redirectWithFlash(c, "/assessments/"+assessmentID+"/cycle", "error", flashServiceError(err, "Could not create the new cycle."))
 	}
 	return s.redirectWithFlash(c, "/assessments/"+assessment.ID.String(), "success", "New cycle created.")
 }

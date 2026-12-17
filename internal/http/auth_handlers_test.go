@@ -50,6 +50,12 @@ func TestLoginFailureRendersInlineErrorState(t *testing.T) {
 			t.Fatalf("expected response body to contain %q", want)
 		}
 	}
+	if strings.Contains(body, "basecoat:toast") {
+		t.Fatal("did not expect duplicate error toast alongside inline login error")
+	}
+	if got := len(rec.Header().Values("Set-Cookie")); got != 1 {
+		t.Fatalf("expected one Set-Cookie header on login failure render, got %d", got)
+	}
 }
 
 func TestLoginPageConsumesFailureStateAfterRender(t *testing.T) {

@@ -54,128 +54,6 @@ func (q *Queries) CreateFramework(ctx context.Context, arg CreateFrameworkParams
 	return i, err
 }
 
-const createFrameworkGroup = `-- name: CreateFrameworkGroup :one
-INSERT INTO framework_groups (
-  framework_id,
-  code,
-  title,
-  summary,
-  description,
-  sort_order
-) VALUES (
-  $1,
-  $2,
-  $3,
-  $4,
-  $5,
-  $6
-)
-RETURNING id, framework_id, code, title, summary, description, is_active, sort_order
-`
-
-type CreateFrameworkGroupParams struct {
-	FrameworkID uuid.UUID `json:"framework_id"`
-	Code        string    `json:"code"`
-	Title       string    `json:"title"`
-	Summary     string    `json:"summary"`
-	Description string    `json:"description"`
-	SortOrder   int32     `json:"sort_order"`
-}
-
-func (q *Queries) CreateFrameworkGroup(ctx context.Context, arg CreateFrameworkGroupParams) (FrameworkGroup, error) {
-	row := q.db.QueryRow(ctx, createFrameworkGroup,
-		arg.FrameworkID,
-		arg.Code,
-		arg.Title,
-		arg.Summary,
-		arg.Description,
-		arg.SortOrder,
-	)
-	var i FrameworkGroup
-	err := row.Scan(
-		&i.ID,
-		&i.FrameworkID,
-		&i.Code,
-		&i.Title,
-		&i.Summary,
-		&i.Description,
-		&i.IsActive,
-		&i.SortOrder,
-	)
-	return i, err
-}
-
-const createFrameworkItem = `-- name: CreateFrameworkItem :one
-INSERT INTO framework_items (
-  framework_id,
-  framework_group_id,
-  code,
-  title,
-  summary,
-  description,
-  sort_order,
-  asset_class,
-  security_function,
-  tags
-) VALUES (
-  $1,
-  $2,
-  $3,
-  $4,
-  $5,
-  $6,
-  $7,
-  $8,
-  $9,
-  $10
-)
-RETURNING id, framework_id, framework_group_id, code, title, summary, asset_class, security_function, tags, description, is_active, sort_order
-`
-
-type CreateFrameworkItemParams struct {
-	FrameworkID      uuid.UUID `json:"framework_id"`
-	FrameworkGroupID uuid.UUID `json:"framework_group_id"`
-	Code             string    `json:"code"`
-	Title            string    `json:"title"`
-	Summary          string    `json:"summary"`
-	Description      string    `json:"description"`
-	SortOrder        int32     `json:"sort_order"`
-	AssetClass       string    `json:"asset_class"`
-	SecurityFunction string    `json:"security_function"`
-	Tags             []string  `json:"tags"`
-}
-
-func (q *Queries) CreateFrameworkItem(ctx context.Context, arg CreateFrameworkItemParams) (FrameworkItem, error) {
-	row := q.db.QueryRow(ctx, createFrameworkItem,
-		arg.FrameworkID,
-		arg.FrameworkGroupID,
-		arg.Code,
-		arg.Title,
-		arg.Summary,
-		arg.Description,
-		arg.SortOrder,
-		arg.AssetClass,
-		arg.SecurityFunction,
-		arg.Tags,
-	)
-	var i FrameworkItem
-	err := row.Scan(
-		&i.ID,
-		&i.FrameworkID,
-		&i.FrameworkGroupID,
-		&i.Code,
-		&i.Title,
-		&i.Summary,
-		&i.AssetClass,
-		&i.SecurityFunction,
-		&i.Tags,
-		&i.Description,
-		&i.IsActive,
-		&i.SortOrder,
-	)
-	return i, err
-}
-
 const deactivateMissingFrameworkGroups = `-- name: DeactivateMissingFrameworkGroups :exec
 UPDATE framework_groups
 SET is_active = FALSE
@@ -208,36 +86,6 @@ type DeactivateMissingFrameworkItemsParams struct {
 func (q *Queries) DeactivateMissingFrameworkItems(ctx context.Context, arg DeactivateMissingFrameworkItemsParams) error {
 	_, err := q.db.Exec(ctx, deactivateMissingFrameworkItems, arg.FrameworkID, arg.Codes)
 	return err
-}
-
-const deleteFramework = `-- name: DeleteFramework :exec
-DELETE FROM frameworks WHERE id = $1
-`
-
-func (q *Queries) DeleteFramework(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteFramework, id)
-	return err
-}
-
-const getFrameworkByID = `-- name: GetFrameworkByID :one
-SELECT id, slug, label, version, status, created_at, updated_at
-FROM frameworks
-WHERE id = $1
-`
-
-func (q *Queries) GetFrameworkByID(ctx context.Context, id uuid.UUID) (Framework, error) {
-	row := q.db.QueryRow(ctx, getFrameworkByID, id)
-	var i Framework
-	err := row.Scan(
-		&i.ID,
-		&i.Slug,
-		&i.Label,
-		&i.Version,
-		&i.Status,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
 }
 
 const getFrameworkBySlugVersion = `-- name: GetFrameworkBySlugVersion :one
@@ -362,7 +210,7 @@ SELECT
 FROM frameworks f
 LEFT JOIN framework_groups fg ON fg.framework_id = f.id
   AND fg.is_active
-LEFT JOIN framework_items fi ON fi.framework_id = f.id
+LEFT JOIN framework_items fi ON fi.framework_group_id = fg.id
   AND fi.is_active
 GROUP BY f.id
 ORDER BY f.created_at DESC

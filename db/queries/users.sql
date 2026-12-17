@@ -35,7 +35,7 @@ ORDER BY CASE role
 END,
 name ASC;
 
--- name: UpdateUserPassword :exec
+-- name: UpdateUserPassword :execrows
 UPDATE users
 SET password_hash = $2,
     must_change_password = FALSE,

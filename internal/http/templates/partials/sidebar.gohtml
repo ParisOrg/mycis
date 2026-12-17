@@ -28,7 +28,7 @@
           <div class="dropdown-menu block w-full">
             <button class="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Open account menu">
               <div class="avatar avatar-sm shrink-0">
-                <span class="flex h-full w-full items-center justify-center rounded-full bg-muted text-xs font-medium">{{ if .CurrentUser }}{{ slice .CurrentUser.Name 0 1 }}{{ end }}</span>
+                <span class="flex h-full w-full items-center justify-center rounded-full bg-muted text-xs font-medium">{{ if .CurrentUser }}{{ avatarInitial .CurrentUser.Name }}{{ end }}</span>
               </div>
               <div class="grid min-w-0 flex-1 text-left text-sm leading-tight">
                 <span class="truncate font-medium text-foreground">{{ if .CurrentUser }}{{ .CurrentUser.Name }}{{ end }}</span>

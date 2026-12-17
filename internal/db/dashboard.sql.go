@@ -27,7 +27,7 @@ SELECT
     WHERE cr.owner_user_id IS NULL
       AND ai.status NOT IN ('validated', 'not_applicable')
   )::int AS unassigned_items,
-  COALESCE(ROUND(AVG(score)::numeric, 1), 0)::numeric AS average_score
+  COALESCE(ROUND((AVG(ai.score) FILTER (WHERE ai.status != 'not_applicable'))::numeric, 1), 0)::numeric AS average_score
 FROM assessment_items ai
 JOIN control_records cr ON cr.id = ai.control_record_id
 WHERE ai.assessment_id = $1
@@ -64,7 +64,7 @@ SELECT
   fg.title AS group_title,
   COUNT(ai.id)::int AS total_items,
   COUNT(ai.id) FILTER (WHERE ai.status IN ('validated', 'not_applicable'))::int AS completed_items,
-  COALESCE(ROUND(AVG(ai.score)::numeric, 1), 0)::numeric AS average_score
+  COALESCE(ROUND((AVG(ai.score) FILTER (WHERE ai.status != 'not_applicable'))::numeric, 1), 0)::numeric AS average_score
 FROM assessment_items ai
 JOIN framework_items fi ON fi.id = ai.framework_item_id
 JOIN framework_groups fg ON fg.id = fi.framework_group_id
@@ -121,6 +121,7 @@ JOIN framework_items fi ON fi.id = ai.framework_item_id
 JOIN framework_groups fg ON fg.id = fi.framework_group_id
 LEFT JOIN users ou ON ou.id = cr.owner_user_id
 WHERE ai.assessment_id = $1
+  AND ai.status != 'not_applicable'
   AND ai.score IS NOT NULL
   AND ai.score <= 2
 ORDER BY ai.score ASC, fg.sort_order ASC, fi.sort_order ASC, fi.code ASC
