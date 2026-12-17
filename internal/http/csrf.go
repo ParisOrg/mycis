@@ -14,6 +14,7 @@ import (
 const (
 	csrfTokenSessionKey = "csrf_token"
 	csrfTokenFieldName  = "csrf_token"
+	csrfSecretLen       = 32
 )
 
 func (s *Server) protectCSRF(next echo.HandlerFunc) echo.HandlerFunc {
@@ -50,30 +51,71 @@ func (s *Server) protectCSRF(next echo.HandlerFunc) echo.HandlerFunc {
 }
 
 func ensureCSRFToken(session *sessions.Session) (string, bool) {
-	if token, _ := session.Values[csrfTokenSessionKey].(string); token != "" {
-		return token, false
-	}
-
-	token, err := newCSRFToken()
+	changed := false
+	secret, _ := session.Values[csrfTokenSessionKey].(string)
+	secretBytes, err := decodeCSRFSecret(secret)
 	if err != nil {
-		return "", false
+		secret, err = newCSRFToken()
+		if err != nil {
+			return "", false
+		}
+		secretBytes, err = decodeCSRFSecret(secret)
+		if err != nil {
+			return "", false
+		}
+		session.Values[csrfTokenSessionKey] = secret
+		changed = true
 	}
 
-	session.Values[csrfTokenSessionKey] = token
-	return token, true
+	masked, err := maskCSRFToken(secretBytes)
+	if err != nil {
+		return "", changed
+	}
+	return masked, changed
 }
 
 func newCSRFToken() (string, error) {
-	buf := make([]byte, 32)
+	buf := make([]byte, csrfSecretLen)
 	if _, err := rand.Read(buf); err != nil {
 		return "", err
 	}
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
+func decodeCSRFSecret(encoded string) ([]byte, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil || len(raw) != csrfSecretLen {
+		return nil, http.ErrNoCookie
+	}
+	return raw, nil
+}
+
+func maskCSRFToken(secret []byte) (string, error) {
+	if len(secret) != csrfSecretLen {
+		return "", http.ErrNoCookie
+	}
+	masked := make([]byte, csrfSecretLen*2)
+	if _, err := rand.Read(masked[:csrfSecretLen]); err != nil {
+		return "", err
+	}
+	for i := range csrfSecretLen {
+		masked[csrfSecretLen+i] = secret[i] ^ masked[i]
+	}
+	return base64.RawURLEncoding.EncodeToString(masked), nil
+}
+
 func validCSRFToken(expected, provided string) bool {
-	if expected == "" || provided == "" {
+	expectedBytes, err := decodeCSRFSecret(expected)
+	if err != nil {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(expected), []byte(provided)) == 1
+	providedBytes, err := base64.RawURLEncoding.DecodeString(provided)
+	if err != nil || len(providedBytes) != csrfSecretLen*2 {
+		return false
+	}
+	var unmasked [csrfSecretLen]byte
+	for i := range csrfSecretLen {
+		unmasked[i] = providedBytes[i] ^ providedBytes[csrfSecretLen+i]
+	}
+	return subtle.ConstantTimeCompare(expectedBytes, unmasked[:]) == 1
 }

@@ -182,7 +182,7 @@
                 {{ end }}
               {{ end }}
             </select>
-            <input class="input h-8 w-36" type="text" placeholder="Due date" data-flatpickr data-bulk-action="set_due_date" data-bulk-field="due_date" />
+            <input class="input h-8 w-40" type="date" aria-label="Due date" data-bulk-action="set_due_date" data-bulk-field="due_date" />
             <select class="select h-8 text-sm" data-bulk-action="set_priority" data-bulk-field="priority">
               <option value="">Set priority</option>
               <option value="low">Low</option>
@@ -206,120 +206,65 @@
       </div>
     {{ end }}
 
-    <div class="assessment-table-wrap hidden lg:block overflow-x-auto">
-      <table class="assessment-table table w-full text-sm">
-        <thead>
-          <tr>
-            {{ if and .CurrentUser .CurrentUser.CanManageAssessments }}
-              <th class="w-10"><input class="input" data-select-all type="checkbox" /></th>
-            {{ end }}
-            <th>Control</th>
-            <th>Workflow</th>
-            <th class="hidden xl:table-cell">Assignments</th>
-            <th>Due date</th>
-            <th class="hidden 2xl:table-cell text-right">Score</th>
-          </tr>
-        </thead>
-        <tbody>
-          {{ range .QueueRows }}
-            {{ if .ShowGroup }}
-              <tr class="assessment-group-row">
-                <td colspan="{{ if and $.CurrentUser $.CurrentUser.CanManageAssessments }}6{{ else }}5{{ end }}">
-                  Group {{ .Item.GroupCode }} · {{ .Item.GroupTitle }}
-                </td>
-              </tr>
-            {{ end }}
-            <tr class="{{ if boolValue .Item.IsOverdue }}bg-amber-50/40 dark:bg-amber-950/10{{ end }}">
-              {{ if and $.CurrentUser $.CurrentUser.CanManageAssessments }}
-                <td><input class="input" type="checkbox" name="item_ids" value="{{ .Item.ID }}" /></td>
-              {{ end }}
-              <td class="assessment-control-col">
-                <div class="assessment-control-cell">
-                  <div class="assessment-control-code-row">
-                    <span class="assessment-control-code">{{ .Item.ItemCode }}</span>
-                  </div>
-                  <a class="assessment-control-link" href="/items/{{ .Item.ID }}">{{ .Item.ItemTitle }}</a>
-                  <p class="assessment-control-summary">{{ .Item.ItemSummary }}</p>
-                </div>
-              </td>
-              <td>
-                <div class="assessment-workflow-cell">
-                  <span class="{{ statusClass .Item.Status }}">{{ statusLabel .Item.Status }}</span>
-                  <span class="assessment-cell-note">{{ itemPriority .Item.Priority }} priority</span>
-                  {{ if .Item.BlockedReason }}
-                    <span class="assessment-cell-note">{{ trimPointerText .Item.BlockedReason }}</span>
-                  {{ end }}
-                </div>
-              </td>
-              <td class="hidden xl:table-cell">
-                <div class="assessment-assignment-cell">
-                  <div>
-                    <span class="assessment-mini-label">Owner</span>
-                    <span>{{ if .Item.OwnerName }}{{ .Item.OwnerName }}{{ else }}Unassigned{{ end }}</span>
-                  </div>
-                  <div>
-                    <span class="assessment-mini-label">Reviewer</span>
-                    <span>{{ if .Item.ReviewerName }}{{ .Item.ReviewerName }}{{ else }}Open{{ end }}</span>
-                  </div>
-                </div>
-              </td>
-              <td>
-                <div class="assessment-date-cell {{ if boolValue .Item.IsOverdue }}assessment-date-cell--overdue{{ end }}">
-                  <span>{{ formatDate .Item.DueDate }}</span>
-                  {{ if boolValue .Item.IsOverdue }}
-                    <span class="assessment-cell-note">{{ $d := daysOverdue .Item.DueDate }}{{ $d }} {{ if eq $d 1 }}day{{ else }}days{{ end }} late</span>
-                  {{ else }}
-                    <span class="assessment-cell-note">planned due date</span>
-                  {{ end }}
-                </div>
-              </td>
-              <td class="hidden 2xl:table-cell text-right tabular-nums text-muted-foreground">{{ scoreValue .Item.Score }}</td>
-            </tr>
-          {{ else }}
-            <tr>
-              <td colspan="{{ if and .CurrentUser .CurrentUser.CanManageAssessments }}6{{ else }}5{{ end }}" class="py-12 text-center text-sm text-muted-foreground">No controls match this view. Reset the filters and re-open the queue.</td>
-            </tr>
-          {{ end }}
-        </tbody>
-      </table>
-    </div>
+    <div class="assessment-queue{{ if and .CurrentUser .CurrentUser.CanManageAssessments }} assessment-queue--selectable{{ end }}">
+      <div class="assessment-queue-header">
+        {{ if and .CurrentUser .CurrentUser.CanManageAssessments }}
+          <div><input class="input" data-select-all type="checkbox" aria-label="Select all controls" /></div>
+        {{ end }}
+        <div>Control</div>
+        <div>Workflow</div>
+        <div class="hidden xl:block">Assignments</div>
+        <div>Due date</div>
+        <div class="hidden 2xl:block text-right">Score</div>
+      </div>
 
-    <div class="assessment-mobile-queue lg:hidden">
       {{ range .QueueRows }}
         {{ if .ShowGroup }}
-          <p class="assessment-mobile-group">Group {{ .Item.GroupCode }} · {{ .Item.GroupTitle }}</p>
+          <p class="assessment-group-row">Group {{ .Item.GroupCode }} · {{ .Item.GroupTitle }}</p>
         {{ end }}
-        <article class="assessment-mobile-item">
-          <div class="assessment-mobile-item-row">
-            {{ if and $.CurrentUser $.CurrentUser.CanManageAssessments }}
-              <input class="input assessment-mobile-checkbox" type="checkbox" name="item_ids" value="{{ .Item.ID }}" />
+        <article class="assessment-queue-row{{ if boolValue .Item.IsOverdue }} bg-amber-50/40 dark:bg-amber-950/10{{ end }}">
+          {{ if and $.CurrentUser $.CurrentUser.CanManageAssessments }}
+            <div class="assessment-queue-check">
+              <input class="input" type="checkbox" name="item_ids" value="{{ .Item.ID }}" aria-label="Select {{ .Item.ItemCode }}" />
+            </div>
+          {{ end }}
+          <div class="assessment-control-cell">
+            <div class="assessment-control-code-row">
+              <span class="assessment-control-code">{{ .Item.ItemCode }}</span>
+              <span class="assessment-control-group lg:hidden">Group {{ .Item.GroupCode }}</span>
+            </div>
+            <a class="assessment-control-link" href="/items/{{ .Item.ID }}">{{ .Item.ItemTitle }}</a>
+            <p class="assessment-control-summary">{{ .Item.ItemSummary }}</p>
+          </div>
+          <div class="assessment-workflow-cell">
+            <span class="{{ statusClass .Item.Status }}">{{ statusLabel .Item.Status }}</span>
+            <span class="assessment-cell-note">{{ itemPriority .Item.Priority }} priority</span>
+            {{ if .Item.BlockedReason }}
+              <span class="assessment-cell-note">{{ trimPointerText .Item.BlockedReason }}</span>
             {{ end }}
-            <div class="assessment-mobile-item-main">
-              <div class="assessment-control-code-row">
-                <span class="assessment-control-code">{{ .Item.ItemCode }}</span>
-                <span class="assessment-control-group">Group {{ .Item.GroupCode }}</span>
-              </div>
-              <a class="assessment-control-link" href="/items/{{ .Item.ID }}">{{ .Item.ItemTitle }}</a>
-              <p class="assessment-control-summary">{{ .Item.ItemSummary }}</p>
-              <div class="assessment-control-mobile-meta">
-                <span class="{{ statusClass .Item.Status }}">{{ statusLabel .Item.Status }}</span>
-                <span>{{ itemPriority .Item.Priority }} priority</span>
-                <span>
-                  {{ if .Item.OwnerName }}
-                    Owner {{ .Item.OwnerName }}
-                  {{ else }}
-                    Unassigned owner
-                  {{ end }}
-                </span>
-                <span class="{{ if boolValue .Item.IsOverdue }}assessment-mobile-overdue{{ end }}">
-                  Due {{ formatDate .Item.DueDate }}
-                </span>
-              </div>
+          </div>
+          <div class="assessment-assignment-cell">
+            <div>
+              <span class="assessment-mini-label">Owner</span>
+              <span>{{ if .Item.OwnerName }}{{ .Item.OwnerName }}{{ else }}Unassigned{{ end }}</span>
+            </div>
+            <div class="hidden xl:grid">
+              <span class="assessment-mini-label">Reviewer</span>
+              <span>{{ if .Item.ReviewerName }}{{ .Item.ReviewerName }}{{ else }}Open{{ end }}</span>
             </div>
           </div>
+          <div class="assessment-date-cell{{ if boolValue .Item.IsOverdue }} assessment-date-cell--overdue{{ end }}">
+            <span><span class="lg:hidden text-muted-foreground">Due </span>{{ formatDate .Item.DueDate }}</span>
+            {{ if boolValue .Item.IsOverdue }}
+              <span class="assessment-cell-note">{{ $d := daysOverdue .Item.DueDate }}{{ $d }} {{ if eq $d 1 }}day{{ else }}days{{ end }} late</span>
+            {{ else }}
+              <span class="assessment-cell-note hidden lg:inline">planned due date</span>
+            {{ end }}
+          </div>
+          <div class="assessment-score-cell">{{ scoreValue .Item.Score }}</div>
         </article>
       {{ else }}
-        <div class="assessment-mobile-empty">No controls match this view. Reset the filters and re-open the queue.</div>
+        <div class="py-12 text-center text-sm text-muted-foreground">No controls match this view. Reset the filters and re-open the queue.</div>
       {{ end }}
     </div>
   </form>

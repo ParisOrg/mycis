@@ -176,6 +176,16 @@ func TestRouterLoginRotatesCSRFToken(t *testing.T) {
 	if extractCSRFToken(t, cpRec.Body.String()) == preLoginCSRF {
 		t.Fatal("expected CSRF token to rotate on login")
 	}
+
+	staleForm := url.Values{"csrf_token": {preLoginCSRF}}
+	staleReq := httptest.NewRequest(http.MethodPost, "/logout", strings.NewReader(staleForm.Encode()))
+	staleReq.Header.Set(echo.HeaderContentType, echo.MIMEApplicationForm)
+	staleReq.AddCookie(authCookie)
+	staleRec := httptest.NewRecorder()
+	router.ServeHTTP(staleRec, staleReq)
+	if staleRec.Code != http.StatusForbidden {
+		t.Fatalf("expected pre-login CSRF token to be rejected after login, got %d", staleRec.Code)
+	}
 }
 
 func TestRouterEnforcesPasswordChangeAndRequiresCurrentPassword(t *testing.T) {

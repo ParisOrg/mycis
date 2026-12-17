@@ -1,22 +1,25 @@
 package httpui
 
 import (
+	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"html/template"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/sessions"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
-	"golang.org/x/text/cases"
-	"golang.org/x/text/language"
 
 	"mycis/internal/config"
 	"mycis/internal/db"
@@ -26,10 +29,13 @@ import (
 const sessionName = "mycis_session"
 
 type Server struct {
-	cfg       config.Config
-	services  *service.Services
-	store     *sessions.CookieStore
-	templates map[string]*template.Template
+	cfg          config.Config
+	services     *service.Services
+	store        *sessions.CookieStore
+	templates    map[string]*template.Template
+	assetVersion string
+	ready        atomic.Bool
+	readyCheck   func(context.Context) error
 }
 
 type pageConfig struct {
@@ -67,17 +73,53 @@ func NewServer(cfg config.Config, services *service.Services) (*Server, error) {
 	}
 	store.MaxAge(60 * 60 * 12)
 
-	templates, err := buildTemplateCache()
+	assetVersion := computeAssetVersion(
+		filepath.Join("public", "assets", "app.css"),
+		filepath.Join("public", "assets", "app.js"),
+	)
+
+	templates, err := buildTemplateCache(assetVersion)
 	if err != nil {
 		return nil, err
 	}
 
-	return &Server{
-		cfg:       cfg,
-		services:  services,
-		store:     store,
-		templates: templates,
-	}, nil
+	s := &Server{
+		cfg:          cfg,
+		services:     services,
+		store:        store,
+		templates:    templates,
+		assetVersion: assetVersion,
+	}
+	s.ready.Store(true)
+	return s, nil
+}
+
+func (s *Server) SetReadinessCheck(check func(context.Context) error) {
+	s.readyCheck = check
+}
+
+func (s *Server) MarkNotReady() {
+	s.ready.Store(false)
+}
+
+func computeAssetVersion(paths ...string) string {
+	hasher := sha256.New()
+	hashedAny := false
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		hasher.Write([]byte(path))
+		hasher.Write([]byte{0})
+		hasher.Write(data)
+		hasher.Write([]byte{0})
+		hashedAny = true
+	}
+	if !hashedAny {
+		return ""
+	}
+	return "?v=" + hex.EncodeToString(hasher.Sum(nil))[:12]
 }
 
 func (s *Server) Router() http.Handler {
@@ -87,8 +129,21 @@ func (s *Server) Router() http.Handler {
 	e.Use(middleware.RequestID())
 	e.Use(middleware.RequestLogger())
 	e.Use(middleware.Recover())
+	e.Use(middleware.GzipWithConfig(middleware.GzipConfig{
+		Level:     5,
+		MinLength: 1024,
+		Skipper: func(c *echo.Context) bool {
+			path := c.Request().URL.Path
+			return strings.HasSuffix(path, ".woff2") || path == "/healthz" || path == "/readyz"
+		},
+	}))
 
-	e.Static("/assets", "public/assets")
+	e.GET("/healthz", func(c *echo.Context) error {
+		return c.String(http.StatusOK, "ok")
+	})
+	e.GET("/readyz", s.readyz)
+
+	e.Static("/assets", "public/assets", assetCacheHeaders)
 
 	app := e.Group("")
 	app.Use(s.withCurrentUser)
@@ -125,7 +180,39 @@ func (s *Server) Router() http.Handler {
 	return e
 }
 
-func buildTemplateCache() (map[string]*template.Template, error) {
+func (s *Server) readyz(c *echo.Context) error {
+	if !s.ready.Load() {
+		return c.String(http.StatusServiceUnavailable, "shutting down")
+	}
+	if s.readyCheck != nil {
+		ctx, cancel := context.WithTimeout(c.Request().Context(), 2*time.Second)
+		defer cancel()
+		if err := s.readyCheck(ctx); err != nil {
+			return c.String(http.StatusServiceUnavailable, "unavailable")
+		}
+	}
+	return c.String(http.StatusOK, "ready")
+}
+
+func assetCacheHeaders(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		if resp, err := echo.UnwrapResponse(c.Response()); err == nil {
+			req := c.Request()
+			cacheControl := "public, max-age=300"
+			if req.URL.Query().Get("v") != "" || strings.HasPrefix(req.URL.Path, "/assets/fonts/") {
+				cacheControl = "public, max-age=31536000, immutable"
+			}
+			resp.Before(func() {
+				if resp.Status >= http.StatusOK && resp.Status < http.StatusMultipleChoices || resp.Status == http.StatusNotModified {
+					resp.Header().Set("Cache-Control", cacheControl)
+				}
+			})
+		}
+		return next(c)
+	}
+}
+
+func buildTemplateCache(assetVersion string) (map[string]*template.Template, error) {
 	pages := map[string]pageConfig{
 		"login":            {Layout: "auth", File: "login.gohtml"},
 		"change_password":  {Layout: "auth", File: "change_password.gohtml"},
@@ -150,7 +237,9 @@ func buildTemplateCache() (map[string]*template.Template, error) {
 		files = append(files, filepath.Join("internal", "http", "templates", "pages", cfg.File))
 
 		tmpl, err := template.New(name).Funcs(template.FuncMap{
+			"assetVersion":     func() string { return assetVersion },
 			"formatDate":       formatDate,
+			"formatDateInput":  formatDateInput,
 			"formatDateTime":   formatDateTime,
 			"percentage":       percentage,
 			"statusClass":      statusClass,
@@ -188,6 +277,13 @@ func formatDate(value time.Time) string {
 	return value.Format("2006-01-02")
 }
 
+func formatDateInput(value time.Time) string {
+	if value.IsZero() {
+		return ""
+	}
+	return value.Format("2006-01-02")
+}
+
 func formatDateTime(value time.Time) string {
 	if value.IsZero() {
 		return "-"
@@ -208,8 +304,42 @@ func statusClass(status any) string {
 }
 
 func statusLabel(status any) string {
-	text := strings.ReplaceAll(fmt.Sprint(status), "_", " ")
-	return cases.Title(language.Und).String(text)
+	var raw string
+	switch v := status.(type) {
+	case db.AssessmentItemStatus:
+		raw = string(v)
+	case db.AssessmentStatus:
+		raw = string(v)
+	case string:
+		raw = v
+	default:
+		raw = fmt.Sprint(status)
+	}
+
+	switch raw {
+	case string(db.AssessmentItemStatusNotStarted):
+		return "Not Started"
+	case string(db.AssessmentItemStatusInProgress):
+		return "In Progress"
+	case string(db.AssessmentItemStatusReadyForReview):
+		return "Ready For Review"
+	case string(db.AssessmentItemStatusValidated):
+		return "Validated"
+	case string(db.AssessmentItemStatusNotApplicable):
+		return "Not Applicable"
+	case string(db.AssessmentItemStatusBlocked):
+		return "Blocked"
+	case string(db.AssessmentStatusDraft):
+		return "Draft"
+	case string(db.AssessmentStatusActive):
+		return "Active"
+	case string(db.AssessmentStatusCompleted):
+		return "Completed"
+	case string(db.AssessmentStatusArchived):
+		return "Archived"
+	default:
+		return titleizeSlug(raw)
+	}
 }
 
 func scoreValue(value *int32) string {
@@ -247,13 +377,46 @@ func intPtrEquals(value *int32, expected int) bool {
 }
 
 func assessmentStatus(status db.AssessmentStatus) string {
-	text := strings.ReplaceAll(string(status), "_", " ")
-	return cases.Title(language.Und).String(text)
+	switch status {
+	case db.AssessmentStatusDraft:
+		return "Draft"
+	case db.AssessmentStatusActive:
+		return "Active"
+	case db.AssessmentStatusCompleted:
+		return "Completed"
+	case db.AssessmentStatusArchived:
+		return "Archived"
+	default:
+		return titleizeSlug(string(status))
+	}
 }
 
 func itemPriority(priority db.ItemPriority) string {
-	text := strings.ReplaceAll(string(priority), "_", " ")
-	return cases.Title(language.Und).String(text)
+	switch priority {
+	case db.ItemPriorityLow:
+		return "Low"
+	case db.ItemPriorityMedium:
+		return "Medium"
+	case db.ItemPriorityHigh:
+		return "High"
+	case db.ItemPriorityCritical:
+		return "Critical"
+	default:
+		return titleizeSlug(string(priority))
+	}
+}
+
+func titleizeSlug(raw string) string {
+	parts := strings.Split(raw, "_")
+	for i, part := range parts {
+		if part == "" {
+			continue
+		}
+		runes := []rune(strings.ToLower(part))
+		runes[0] = unicode.ToUpper(runes[0])
+		parts[i] = string(runes)
+	}
+	return strings.Join(parts, " ")
 }
 
 func numericFloat(n pgtype.Numeric) float64 {

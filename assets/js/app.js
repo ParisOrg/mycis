@@ -2,7 +2,6 @@ import "basecoat-css/basecoat";
 import "basecoat-css/sidebar";
 import "basecoat-css/dropdown-menu";
 import "basecoat-css/toast";
-import flatpickr from "flatpickr";
 
 function bindSidebarTriggers() {
   const sidebar = document.querySelector("#sidebar");
@@ -96,17 +95,13 @@ function bindEditUserTriggers() {
 }
 
 function countSelected(checkboxes) {
-  return checkboxes.filter((checkbox) => checkbox.checked).length;
-}
-
-function isVisibleCheckbox(checkbox) {
-  return checkbox.getClientRects().length > 0;
-}
-
-function syncBulkCheckboxAvailability(checkboxes) {
-  checkboxes.forEach((checkbox) => {
-    checkbox.disabled = !isVisibleCheckbox(checkbox);
-  });
+  let selected = 0;
+  for (const checkbox of checkboxes) {
+    if (checkbox.checked) {
+      selected += 1;
+    }
+  }
+  return selected;
 }
 
 function syncBulkState(checkboxes, toggle, countNode, bar) {
@@ -125,10 +120,8 @@ function syncBulkState(checkboxes, toggle, countNode, bar) {
 }
 
 function bindBulkSelection(form, checkboxes, toggle, countNode, bar) {
-  const activeCheckboxes = () => checkboxes.filter((checkbox) => !checkbox.disabled);
   const refreshBulkState = () => {
-    syncBulkCheckboxAvailability(checkboxes);
-    syncBulkState(activeCheckboxes(), toggle, countNode, bar);
+    syncBulkState(checkboxes, toggle, countNode, bar);
   };
 
   if (toggle) {
@@ -140,15 +133,10 @@ function bindBulkSelection(form, checkboxes, toggle, countNode, bar) {
     });
   }
 
-  checkboxes.forEach((checkbox) => {
-    checkbox.addEventListener("change", () => {
-      checkboxes.forEach((other) => {
-        if (other !== checkbox && other.value === checkbox.value) {
-          other.checked = checkbox.checked;
-        }
-      });
+  form.addEventListener("change", (event) => {
+    if (event.target.matches("input[type='checkbox'][name='item_ids']")) {
       refreshBulkState();
-    });
+    }
   });
 
   const clearButton = form.querySelector("[data-bulk-clear]");
@@ -161,7 +149,6 @@ function bindBulkSelection(form, checkboxes, toggle, countNode, bar) {
     });
   }
 
-  window.addEventListener("resize", refreshBulkState);
   refreshBulkState();
 }
 
@@ -177,9 +164,6 @@ function bindBulkSubmit(form) {
         actionFields.forEach((other) => {
           if (other !== field) {
             other.value = "";
-            if (other._flatpickr) {
-              other._flatpickr.clear();
-            }
           }
         });
       }
@@ -218,31 +202,17 @@ function bindBulkForms() {
   });
 }
 
-function bindDatePickers() {
-  const dateFields = document.querySelectorAll("[data-flatpickr]");
-  if (dateFields.length === 0) return;
-
-  const commonConfig = {
-    dateFormat: "Y-m-d",
-    allowInput: true,
-  };
-
-  dateFields.forEach((field) => {
-    const fp = flatpickr(field, { ...commonConfig });
-
-    if (field.dataset.flatpickrSync) {
-      const syncTarget = document.querySelector(field.dataset.flatpickrSync);
-      if (syncTarget) {
-        fp.set("onChange", (selectedDates) => {
-          if (selectedDates[0]) {
-            const syncPicker = syncTarget._flatpickr;
-            if (syncPicker) {
-              syncPicker.set("minDate", selectedDates[0]);
-            }
-          }
-        });
-      }
+function bindDateRangeSync() {
+  document.querySelectorAll("[data-date-sync]").forEach((field) => {
+    const target = document.querySelector(field.dataset.dateSync);
+    if (!target) {
+      return;
     }
+    const syncMin = () => {
+      target.min = field.value;
+    };
+    field.addEventListener("change", syncMin);
+    syncMin();
   });
 }
 
@@ -252,7 +222,7 @@ function ready() {
   bindDialogs();
   bindEditUserTriggers();
   bindBulkForms();
-  bindDatePickers();
+  bindDateRangeSync();
 }
 
 document.addEventListener("DOMContentLoaded", ready);

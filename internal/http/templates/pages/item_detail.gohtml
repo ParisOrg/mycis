@@ -95,7 +95,7 @@
             <div class="field">
               <label class="label" for="due_date">Due date</label>
               {{ if .CanManageAssessments }}
-                <input class="input mt-1.5 w-full" id="due_date" name="due_date" type="text" value="{{ formatDate .Detail.Item.DueDate }}" data-flatpickr />
+                <input class="input mt-1.5 w-full" id="due_date" name="due_date" type="date" value="{{ formatDateInput .Detail.Item.DueDate }}" required />
               {{ else }}
                 <div class="input mt-1.5 flex w-full items-center text-sm">{{ formatDate .Detail.Item.DueDate }}</div>
               {{ end }}
