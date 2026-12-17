@@ -102,6 +102,47 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 	return i, err
 }
 
+const listUserOptions = `-- name: ListUserOptions :many
+SELECT
+  id,
+  name,
+  role
+FROM users
+ORDER BY CASE role
+  WHEN 'admin' THEN 0
+  WHEN 'assessment_manager' THEN 1
+  WHEN 'editor' THEN 2
+  ELSE 3
+END,
+name ASC
+`
+
+type ListUserOptionsRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	Role UserRole  `json:"role"`
+}
+
+func (q *Queries) ListUserOptions(ctx context.Context) ([]ListUserOptionsRow, error) {
+	rows, err := q.db.Query(ctx, listUserOptions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUserOptionsRow
+	for rows.Next() {
+		var i ListUserOptionsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUsers = `-- name: ListUsers :many
 SELECT id, name, email, password_hash, must_change_password, created_at, updated_at, role
 FROM users

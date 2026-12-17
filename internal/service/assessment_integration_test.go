@@ -92,13 +92,13 @@ func TestAssessmentControlRecordsRemainIsolatedAcrossAssessmentsAndCycles(t *tes
 	if secondItem.Status != db.AssessmentItemStatusNotStarted {
 		t.Fatalf("expected status reset to not_started, got %s", secondItem.Status)
 	}
-	if secondItem.Notes != "" {
-		t.Fatalf("expected notes to reset, got %q", secondItem.Notes)
-	}
 
 	secondDetail, err := h.services.Items.GetDetail(h.ctx, secondItem.ID.String())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if secondDetail.Item.Notes != "" {
+		t.Fatalf("expected notes to reset, got %q", secondDetail.Item.Notes)
 	}
 	if len(secondDetail.Comments) != 0 {
 		t.Fatalf("expected no comments on new assessment, got %d", len(secondDetail.Comments))
@@ -132,13 +132,13 @@ func TestAssessmentControlRecordsRemainIsolatedAcrossAssessmentsAndCycles(t *tes
 	if cycleItem.Status != db.AssessmentItemStatusNotStarted {
 		t.Fatalf("expected cycle status reset to not_started, got %s", cycleItem.Status)
 	}
-	if cycleItem.Notes != "" {
-		t.Fatalf("expected cycle notes to reset, got %q", cycleItem.Notes)
-	}
 
 	cycleDetail, err := h.services.Items.GetDetail(h.ctx, cycleItem.ID.String())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if cycleDetail.Item.Notes != "" {
+		t.Fatalf("expected cycle notes to reset, got %q", cycleDetail.Item.Notes)
 	}
 	if cycleDetail.Item.IsNotApplicable {
 		t.Fatal("expected cycle not_applicable flag to reset")
@@ -1052,6 +1052,53 @@ func TestSeedFrameworkRejectsPathTraversal(t *testing.T) {
 
 	if err := h.services.Frameworks.SeedFramework(h.ctx, "../go", false); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("want ErrInvalidInput for path traversal slug, got %v", err)
+	}
+}
+
+func TestBulkUpdateItemsRecordsAuditLogForEveryUpdatedItem(t *testing.T) {
+	h := newIntegrationHarness(t)
+
+	slug := fmt.Sprintf("bulk-audit-batch-%d", time.Now().UnixNano())
+	h.writeFrameworkSeed(t, slug, testFrameworkSeedYAML(slug, "1.0.0", "1.1", "1.2", "1.3"))
+	if err := h.services.Frameworks.SeedFramework(h.ctx, slug, false); err != nil {
+		t.Fatal(err)
+	}
+
+	admin := h.createAdmin(t)
+	framework := h.onlyFramework(t)
+	assessment, err := h.services.Assessments.CreateAssessment(h.ctx, admin, CreateAssessmentInput{
+		FrameworkID: framework.ID, Name: "Batch Audit", Scope: "Prod",
+		StartDate: time.Date(2026, time.April, 1, 0, 0, 0, 0, time.UTC),
+		DueDate:   time.Date(2026, time.April, 30, 0, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	items, err := h.services.Assessments.ListAssessmentItems(h.ctx, assessment.ID.String(), AssessmentItemFilters{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []uuid.UUID{items[0].ID, items[1].ID, items[2].ID}
+	priority := db.ItemPriorityHigh
+
+	if err := h.services.Assessments.BulkUpdateItems(h.ctx, admin, BulkUpdateInput{
+		AssessmentID: assessment.ID,
+		ItemIDs:      ids,
+		Action:       "set_priority",
+		Priority:     &priority,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, id := range ids {
+		detail, err := h.services.Items.GetDetail(h.ctx, id.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(detail.Audit) != 1 || detail.Audit[0].Action != "bulk_set_priority" {
+			t.Fatalf("expected 1 bulk_set_priority audit log for item %s, got %+v", id, detail.Audit)
+		}
 	}
 }
 

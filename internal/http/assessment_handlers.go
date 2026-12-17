@@ -3,6 +3,7 @@ package httpui
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -79,15 +80,13 @@ func (s *Server) assessmentDetailPage(c *echo.Context) error {
 	}
 
 	filters := readItemFilters(c)
+	hasActiveFilters := hasFilters(filters)
 	items := allItems
-	if hasFilters(filters) {
-		items, err = s.services.Assessments.ListAssessmentItems(c.Request().Context(), assessmentID, filters)
-		if err != nil {
-			return renderServiceError(c, err)
-		}
+	if hasActiveFilters {
+		items = filterAssessmentItems(allItems, filters)
 	}
 
-	users, err := s.services.Auth.ListUsers(c.Request().Context())
+	users, err := s.services.Auth.ListUserOptions(c.Request().Context())
 	if err != nil {
 		return renderServiceError(c, err)
 	}
@@ -96,7 +95,6 @@ func (s *Server) assessmentDetailPage(c *echo.Context) error {
 	tags := buildTagOptions(allItems)
 	workspaceStats := buildAssessmentWorkspaceStats(allItems, items)
 	queueRows := buildAssessmentQueueRows(items)
-	hasActiveFilters := hasFilters(filters)
 
 	return s.render(c, "assessment_show", AssessmentDetailPageData{
 		BaseData:            s.baseData(c, assessment.Name, "assessments"),
@@ -252,7 +250,47 @@ func buildAssessmentWorkspaceFocus(stats AssessmentWorkspaceStats, hasActiveFilt
 	}
 }
 
-func buildAssessmentFilterChips(filters service.AssessmentItemFilters, users []db.User, groups []GroupOption) []string {
+func filterAssessmentItems(items []db.ListAssessmentItemsRow, filters service.AssessmentItemFilters) []db.ListAssessmentItemsRow {
+	filtered := make([]db.ListAssessmentItemsRow, 0, len(items))
+	for _, item := range items {
+		if !matchesItemFilters(item, filters) {
+			continue
+		}
+		filtered = append(filtered, item)
+	}
+	return filtered
+}
+
+func matchesItemFilters(item db.ListAssessmentItemsRow, filters service.AssessmentItemFilters) bool {
+	if filters.GroupCode != nil && item.GroupCode != *filters.GroupCode {
+		return false
+	}
+	if filters.Tag != nil && !slices.Contains(item.Tags, *filters.Tag) {
+		return false
+	}
+	if filters.Status != nil && string(item.Status) != *filters.Status {
+		return false
+	}
+	if filters.OwnerUserID != nil && (!item.OwnerUserID.Valid || uuid.UUID(item.OwnerUserID.Bytes).String() != *filters.OwnerUserID) {
+		return false
+	}
+	if filters.ReviewerUserID != nil && (!item.ReviewerUserID.Valid || uuid.UUID(item.ReviewerUserID.Bytes).String() != *filters.ReviewerUserID) {
+		return false
+	}
+	if filters.Unassigned != nil && *filters.Unassigned {
+		if item.OwnerUserID.Valid ||
+			item.Status == db.AssessmentItemStatusValidated ||
+			item.Status == db.AssessmentItemStatusNotApplicable {
+			return false
+		}
+	}
+	if filters.Overdue != nil && *filters.Overdue && !boolValue(item.IsOverdue) {
+		return false
+	}
+	return true
+}
+
+func buildAssessmentFilterChips(filters service.AssessmentItemFilters, users []db.ListUserOptionsRow, groups []GroupOption) []string {
 	chips := make([]string, 0, 6)
 	if filters.GroupCode != nil {
 		label := *filters.GroupCode
@@ -285,7 +323,7 @@ func buildAssessmentFilterChips(filters service.AssessmentItemFilters, users []d
 	return chips
 }
 
-func lookupUserLabel(users []db.User, id string) string {
+func lookupUserLabel(users []db.ListUserOptionsRow, id string) string {
 	for _, user := range users {
 		if user.ID.String() == id {
 			return user.Name

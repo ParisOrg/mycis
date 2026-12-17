@@ -374,16 +374,17 @@ func applyBulkSetPriority(ctx context.Context, q *db.Queries, actorID uuid.UUID,
 }
 
 func createBulkUpdateAuditLogs(ctx context.Context, q *db.Queries, actorID uuid.UUID, itemIDs []uuid.UUID, action string) error {
-	for _, itemID := range itemIDs {
-		if err := q.CreateAuditLog(ctx, db.CreateAuditLogParams{
-			EntityType:  "assessment_item",
-			EntityID:    itemID,
-			Action:      "bulk_" + action,
-			ActorUserID: actorID,
-			PayloadJson: auditPayload(map[string]any{"action": action}),
-		}); err != nil {
-			return fmt.Errorf("create bulk audit: %w", err)
-		}
+	if len(itemIDs) == 0 {
+		return nil
+	}
+	if err := q.CreateBulkAuditLogs(ctx, db.CreateBulkAuditLogsParams{
+		EntityType:  "assessment_item",
+		EntityIds:   itemIDs,
+		Action:      "bulk_" + action,
+		ActorUserID: actorID,
+		PayloadJson: auditPayload(map[string]any{"action": action}),
+	}); err != nil {
+		return fmt.Errorf("create bulk audit: %w", err)
 	}
 	return nil
 }

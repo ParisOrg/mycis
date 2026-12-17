@@ -13,6 +13,21 @@ INSERT INTO audit_log (
   $5
 );
 
+-- name: CreateBulkAuditLogs :exec
+INSERT INTO audit_log (
+  entity_type,
+  entity_id,
+  action,
+  actor_user_id,
+  payload_json
+)
+SELECT
+  sqlc.arg(entity_type)::text,
+  unnest(sqlc.arg(entity_ids)::uuid[]),
+  sqlc.arg(action)::text,
+  sqlc.arg(actor_user_id)::uuid,
+  sqlc.arg(payload_json)::jsonb;
+
 -- name: ListAuditLogByEntity :many
 SELECT
   a.*,

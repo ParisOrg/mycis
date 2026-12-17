@@ -239,7 +239,6 @@ SELECT
   ai.score,
   ai.priority,
   ai.due_date,
-  cr.notes,
   ai.blocked_reason,
   ai.validated_at,
   ai.validated_by,
@@ -301,7 +300,6 @@ type ListAssessmentItemsRow struct {
 	Score           *int32               `json:"score"`
 	Priority        ItemPriority         `json:"priority"`
 	DueDate         time.Time            `json:"due_date"`
-	Notes           string               `json:"notes"`
 	BlockedReason   *string              `json:"blocked_reason"`
 	ValidatedAt     pgtype.Timestamptz   `json:"validated_at"`
 	ValidatedBy     pgtype.UUID          `json:"validated_by"`
@@ -349,7 +347,6 @@ func (q *Queries) ListAssessmentItems(ctx context.Context, arg ListAssessmentIte
 			&i.Score,
 			&i.Priority,
 			&i.DueDate,
-			&i.Notes,
 			&i.BlockedReason,
 			&i.ValidatedAt,
 			&i.ValidatedBy,

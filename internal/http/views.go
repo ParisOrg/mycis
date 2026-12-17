@@ -71,7 +71,7 @@ type GroupOption struct {
 type AssessmentDetailPageData struct {
 	BaseData
 	Assessment          db.GetAssessmentByIDRow
-	Users               []db.User
+	Users               []db.ListUserOptionsRow
 	Groups              []GroupOption
 	Tags                []string
 	Filters             service.AssessmentItemFilters
@@ -106,7 +106,7 @@ type AssessmentWorkspaceFocus struct {
 type ItemDetailPageData struct {
 	BaseData
 	Detail               service.ItemDetail
-	Users                []db.User
+	Users                []db.ListUserOptionsRow
 	CanEditItem          bool
 	CanManageAssessments bool
 }

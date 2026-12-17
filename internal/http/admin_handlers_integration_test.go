@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,10 +22,28 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 
+	"mycis/internal/auth"
 	"mycis/internal/config"
 	"mycis/internal/db"
 	"mycis/internal/service"
 )
+
+type httpTestTemplateDB struct {
+	mu           sync.Mutex
+	adminPool    *pgxpool.Pool
+	templateName string
+	seq          atomic.Uint64
+}
+
+var httpTemplateDB httpTestTemplateDB
+
+func TestMain(m *testing.M) {
+	restore := auth.UseFastParamsForTest()
+	code := m.Run()
+	restore()
+	httpTemplateDB.cleanup()
+	os.Exit(code)
+}
 
 type httpIntegrationHarness struct {
 	ctx      context.Context
@@ -441,8 +461,7 @@ func newHTTPIntegrationHarness(t *testing.T) *httpIntegrationHarness {
 	rootDir := httpRepoRoot(t)
 	withHTTPWorkingDirectory(t, rootDir)
 
-	testDatabaseURL := createHTTPIntegrationDatabase(t, ctx, databaseURL)
-	runHTTPMigrationsForTest(t, testDatabaseURL, rootDir)
+	testDatabaseURL := httpTemplateDB.clone(t, ctx, databaseURL, rootDir)
 
 	pool, err := pgxpool.New(ctx, testDatabaseURL)
 	if err != nil {
@@ -545,25 +564,68 @@ func withHTTPWorkingDirectory(t *testing.T, dir string) {
 	})
 }
 
-func createHTTPIntegrationDatabase(t *testing.T, ctx context.Context, baseDatabaseURL string) string {
+func (d *httpTestTemplateDB) clone(t *testing.T, ctx context.Context, baseDatabaseURL, rootDir string) string {
 	t.Helper()
 
-	adminPool, err := pgxpool.New(ctx, baseDatabaseURL)
-	if err != nil {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if d.adminPool == nil {
+		adminPool, err := pgxpool.New(ctx, baseDatabaseURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		templateName := fmt.Sprintf("mycis_http_tmpl_%d_%d", os.Getpid(), time.Now().UnixNano())
+		if _, err := adminPool.Exec(ctx, `CREATE DATABASE "`+templateName+`"`); err != nil {
+			adminPool.Close()
+			t.Fatal(err)
+		}
+
+		templateURL := httpDatabaseURLWithName(t, baseDatabaseURL, templateName)
+		if err := runHTTPMigrationsAtURL(templateURL, rootDir); err != nil {
+			_, _ = adminPool.Exec(context.Background(), `DROP DATABASE IF EXISTS "`+templateName+`" WITH (FORCE)`)
+			adminPool.Close()
+			t.Fatal(err)
+		}
+		_, _ = adminPool.Exec(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`, templateName)
+
+		d.adminPool = adminPool
+		d.templateName = templateName
+	}
+
+	databaseName := fmt.Sprintf("mycis_http_%d_%d", os.Getpid(), d.seq.Add(1))
+	if _, err := d.adminPool.Exec(ctx, `CREATE DATABASE "`+databaseName+`" TEMPLATE "`+d.templateName+`"`); err != nil {
 		t.Fatal(err)
 	}
 
-	databaseName := "mycis_http_" + strings.ReplaceAll(time.Now().UTC().Format("20060102150405.000000000"), ".", "")
-	if _, err := adminPool.Exec(ctx, `CREATE DATABASE "`+databaseName+`"`); err != nil {
-		adminPool.Close()
-		t.Fatal(err)
-	}
+	adminPool := d.adminPool
 	t.Cleanup(func() {
 		if _, err := adminPool.Exec(context.Background(), `DROP DATABASE IF EXISTS "`+databaseName+`" WITH (FORCE)`); err != nil {
 			t.Errorf("drop http test database: %v", err)
 		}
-		adminPool.Close()
 	})
+
+	return httpDatabaseURLWithName(t, baseDatabaseURL, databaseName)
+}
+
+func (d *httpTestTemplateDB) cleanup() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if d.adminPool == nil {
+		return
+	}
+	if d.templateName != "" {
+		_, _ = d.adminPool.Exec(context.Background(), `DROP DATABASE IF EXISTS "`+d.templateName+`" WITH (FORCE)`)
+	}
+	d.adminPool.Close()
+	d.adminPool = nil
+	d.templateName = ""
+}
+
+func httpDatabaseURLWithName(t *testing.T, baseDatabaseURL, databaseName string) string {
+	t.Helper()
 
 	parsedURL, err := url.Parse(baseDatabaseURL)
 	if err != nil {
@@ -573,19 +635,18 @@ func createHTTPIntegrationDatabase(t *testing.T, ctx context.Context, baseDataba
 	return parsedURL.String()
 }
 
-func runHTTPMigrationsForTest(t *testing.T, databaseURL, rootDir string) {
-	t.Helper()
-
+func runHTTPMigrationsAtURL(databaseURL, rootDir string) error {
 	sourceURL := "file://" + filepath.Join(rootDir, "db", "migrations")
 	m, err := migrate.New(sourceURL, databaseURL)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	defer func() {
 		_, _ = m.Close()
 	}()
 
 	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
-		t.Fatal(err)
+		return err
 	}
+	return nil
 }

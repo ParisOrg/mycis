@@ -70,3 +70,7 @@ func (u User) CanEditAssignedItems() bool {
 func (u User) CanBeAssignedItems() bool {
 	return u.CanEditAssignedItems()
 }
+
+func (u ListUserOptionsRow) CanBeAssignedItems() bool {
+	return u.Role == UserRoleAdmin || u.Role == UserRoleAssessmentManager || u.Role == UserRoleEditor
+}

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,8 +19,26 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"mycis/internal/auth"
 	"mycis/internal/db"
 )
+
+type testTemplateDB struct {
+	mu           sync.Mutex
+	adminPool    *pgxpool.Pool
+	templateName string
+	seq          atomic.Uint64
+}
+
+var serviceTemplateDB testTemplateDB
+
+func TestMain(m *testing.M) {
+	restore := auth.UseFastParamsForTest()
+	code := m.Run()
+	restore()
+	serviceTemplateDB.cleanup()
+	os.Exit(code)
+}
 
 type integrationHarness struct {
 	ctx      context.Context
@@ -40,8 +60,7 @@ func newIntegrationHarness(t *testing.T) *integrationHarness {
 	rootDir := repoRoot(t)
 	withWorkingDirectory(t, rootDir)
 
-	testDatabaseURL := createIntegrationDatabase(t, ctx, databaseURL)
-	runMigrationsForTest(t, testDatabaseURL, rootDir)
+	testDatabaseURL := serviceTemplateDB.clone(t, ctx, databaseURL, rootDir)
 
 	pool, err := pgxpool.New(ctx, testDatabaseURL)
 	if err != nil {
@@ -153,25 +172,68 @@ func withWorkingDirectory(t *testing.T, dir string) {
 	})
 }
 
-func createIntegrationDatabase(t *testing.T, ctx context.Context, baseDatabaseURL string) string {
+func (d *testTemplateDB) clone(t *testing.T, ctx context.Context, baseDatabaseURL, rootDir string) string {
 	t.Helper()
 
-	adminPool, err := pgxpool.New(ctx, baseDatabaseURL)
-	if err != nil {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if d.adminPool == nil {
+		adminPool, err := pgxpool.New(ctx, baseDatabaseURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		templateName := fmt.Sprintf("mycis_svc_tmpl_%d_%d", os.Getpid(), time.Now().UnixNano())
+		if _, err := adminPool.Exec(ctx, `CREATE DATABASE "`+templateName+`"`); err != nil {
+			adminPool.Close()
+			t.Fatal(err)
+		}
+
+		templateURL := databaseURLWithName(t, baseDatabaseURL, templateName)
+		if err := runMigrationsAtURL(templateURL, rootDir); err != nil {
+			_, _ = adminPool.Exec(context.Background(), `DROP DATABASE IF EXISTS "`+templateName+`" WITH (FORCE)`)
+			adminPool.Close()
+			t.Fatal(err)
+		}
+		_, _ = adminPool.Exec(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`, templateName)
+
+		d.adminPool = adminPool
+		d.templateName = templateName
+	}
+
+	databaseName := fmt.Sprintf("mycis_smoke_%d_%d", os.Getpid(), d.seq.Add(1))
+	if _, err := d.adminPool.Exec(ctx, `CREATE DATABASE "`+databaseName+`" TEMPLATE "`+d.templateName+`"`); err != nil {
 		t.Fatal(err)
 	}
 
-	databaseName := fmt.Sprintf("mycis_smoke_%d", time.Now().UnixNano())
-	if _, err := adminPool.Exec(ctx, `CREATE DATABASE "`+databaseName+`"`); err != nil {
-		adminPool.Close()
-		t.Fatal(err)
-	}
+	adminPool := d.adminPool
 	t.Cleanup(func() {
 		if _, err := adminPool.Exec(context.Background(), `DROP DATABASE IF EXISTS "`+databaseName+`" WITH (FORCE)`); err != nil {
 			t.Errorf("drop smoke database: %v", err)
 		}
-		adminPool.Close()
 	})
+
+	return databaseURLWithName(t, baseDatabaseURL, databaseName)
+}
+
+func (d *testTemplateDB) cleanup() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if d.adminPool == nil {
+		return
+	}
+	if d.templateName != "" {
+		_, _ = d.adminPool.Exec(context.Background(), `DROP DATABASE IF EXISTS "`+d.templateName+`" WITH (FORCE)`)
+	}
+	d.adminPool.Close()
+	d.adminPool = nil
+	d.templateName = ""
+}
+
+func databaseURLWithName(t *testing.T, baseDatabaseURL, databaseName string) string {
+	t.Helper()
 
 	parsedURL, err := url.Parse(baseDatabaseURL)
 	if err != nil {
@@ -181,21 +243,20 @@ func createIntegrationDatabase(t *testing.T, ctx context.Context, baseDatabaseUR
 	return parsedURL.String()
 }
 
-func runMigrationsForTest(t *testing.T, databaseURL, rootDir string) {
-	t.Helper()
-
+func runMigrationsAtURL(databaseURL, rootDir string) error {
 	sourceURL := "file://" + filepath.Join(rootDir, "db", "migrations")
 	m, err := migrate.New(sourceURL, databaseURL)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	defer func() {
 		_, _ = m.Close()
 	}()
 
 	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
-		t.Fatal(err)
+		return err
 	}
+	return nil
 }
 
 func assessmentItemCodes(items []db.ListAssessmentItemsRow) []string {
