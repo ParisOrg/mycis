@@ -15,7 +15,7 @@
     <div class="assessment-header-actions">
       <span class="assessment-header-status">{{ assessmentStatus .Assessment.Status }}</span>
       {{ if and .CurrentUser .CurrentUser.CanManageAssessments }}
-        <a class="btn btn-secondary btn-sm" href="/assessments/{{ .Assessment.ID }}/cycle">Start new cycle</a>
+        <a class="btn" data-variant="secondary" data-size="sm" href="/assessments/{{ .Assessment.ID }}/cycle">Start new cycle</a>
       {{ end }}
     </div>
   </header>
@@ -104,8 +104,8 @@
       </label>
 
       <div class="assessment-filter-actions">
-        <a class="btn btn-ghost btn-sm" href="/assessments/{{ .Assessment.ID }}">Reset</a>
-        <button class="btn btn-primary btn-sm" type="submit">Apply view</button>
+        <a class="btn" data-variant="ghost" data-size="sm" href="/assessments/{{ .Assessment.ID }}">Reset</a>
+        <button class="btn" data-variant="primary" data-size="sm" type="submit">Apply view</button>
       </div>
     </div>
 
@@ -190,8 +190,8 @@
               <option value="high">High</option>
               <option value="critical">Critical</option>
             </select>
-            <button class="btn btn-primary btn-sm" type="submit">Apply change</button>
-            <button class="btn btn-ghost btn-sm" type="button" data-bulk-clear aria-label="Clear selection">Clear</button>
+            <button class="btn" data-variant="primary" data-size="sm" type="submit">Apply change</button>
+            <button class="btn" data-variant="ghost" data-size="sm" type="button" data-bulk-clear aria-label="Clear selection">Clear</button>
             <input type="hidden" name="action" />
             <input type="hidden" name="user_id" />
             <input type="hidden" name="due_date" />
