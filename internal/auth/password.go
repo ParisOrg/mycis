@@ -37,25 +37,40 @@ func HashPassword(password string) (string, error) {
 
 func ComparePassword(encoded, password string) (bool, error) {
 	parts := strings.Split(encoded, "$")
-	if len(parts) != 6 {
+	if len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" {
 		return false, fmt.Errorf("invalid password hash format")
 	}
 
+	var version int
+	if _, err := fmt.Sscanf(parts[2], "v=%d", &version); err != nil || version != argon2.Version {
+		return false, fmt.Errorf("unsupported argon2 version")
+	}
+
+	var memory, timeCost uint32
+	var threads uint8
+	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &timeCost, &threads); err != nil || memory == 0 || timeCost == 0 || threads == 0 {
+		return false, fmt.Errorf("invalid argon2 parameters")
+	}
+
 	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
-	if err != nil {
-		return false, fmt.Errorf("decode salt: %w", err)
+	if err != nil || len(salt) == 0 {
+		return false, fmt.Errorf("decode salt: invalid salt")
 	}
 
 	hash, err := base64.RawStdEncoding.DecodeString(parts[5])
-	if err != nil {
-		return false, fmt.Errorf("decode hash: %w", err)
+	if err != nil || len(hash) == 0 {
+		return false, fmt.Errorf("decode hash: invalid hash")
 	}
 
-	comparison := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, uint32(len(hash)))
+	comparison := argon2.IDKey([]byte(password), salt, timeCost, memory, threads, uint32(len(hash)))
 	return subtle.ConstantTimeCompare(hash, comparison) == 1, nil
 }
 
 func GeneratePassword(length int) (string, error) {
+	if length <= 0 {
+		return "", fmt.Errorf("password length must be positive")
+	}
+
 	raw := make([]byte, length)
 	if _, err := rand.Read(raw); err != nil {
 		return "", fmt.Errorf("generate password: %w", err)

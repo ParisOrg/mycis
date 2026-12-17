@@ -13,56 +13,88 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const bulkSetDueDate = `-- name: BulkSetDueDate :exec
+const bulkSetDueDate = `-- name: BulkSetDueDate :many
 UPDATE assessment_items
-SET due_date = $3,
-    updated_by = $4,
+SET due_date = $1,
+    updated_by = $2,
     updated_at = NOW()
-WHERE assessment_id = $1
-  AND id = ANY($2::uuid[])
+WHERE assessment_id = $3::uuid
+  AND id = ANY($4::uuid[])
+RETURNING id
 `
 
 type BulkSetDueDateParams struct {
-	AssessmentID uuid.UUID   `json:"assessment_id"`
-	Column2      []uuid.UUID `json:"column_2"`
 	DueDate      time.Time   `json:"due_date"`
 	UpdatedBy    pgtype.UUID `json:"updated_by"`
+	AssessmentID uuid.UUID   `json:"assessment_id"`
+	ItemIds      []uuid.UUID `json:"item_ids"`
 }
 
-func (q *Queries) BulkSetDueDate(ctx context.Context, arg BulkSetDueDateParams) error {
-	_, err := q.db.Exec(ctx, bulkSetDueDate,
-		arg.AssessmentID,
-		arg.Column2,
+func (q *Queries) BulkSetDueDate(ctx context.Context, arg BulkSetDueDateParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, bulkSetDueDate,
 		arg.DueDate,
 		arg.UpdatedBy,
+		arg.AssessmentID,
+		arg.ItemIds,
 	)
-	return err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-const bulkSetPriority = `-- name: BulkSetPriority :exec
+const bulkSetPriority = `-- name: BulkSetPriority :many
 UPDATE assessment_items
-SET priority = $3,
-    updated_by = $4,
+SET priority = $1,
+    updated_by = $2,
     updated_at = NOW()
-WHERE assessment_id = $1
-  AND id = ANY($2::uuid[])
+WHERE assessment_id = $3::uuid
+  AND id = ANY($4::uuid[])
+RETURNING id
 `
 
 type BulkSetPriorityParams struct {
-	AssessmentID uuid.UUID    `json:"assessment_id"`
-	Column2      []uuid.UUID  `json:"column_2"`
 	Priority     ItemPriority `json:"priority"`
 	UpdatedBy    pgtype.UUID  `json:"updated_by"`
+	AssessmentID uuid.UUID    `json:"assessment_id"`
+	ItemIds      []uuid.UUID  `json:"item_ids"`
 }
 
-func (q *Queries) BulkSetPriority(ctx context.Context, arg BulkSetPriorityParams) error {
-	_, err := q.db.Exec(ctx, bulkSetPriority,
-		arg.AssessmentID,
-		arg.Column2,
+func (q *Queries) BulkSetPriority(ctx context.Context, arg BulkSetPriorityParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, bulkSetPriority,
 		arg.Priority,
 		arg.UpdatedBy,
+		arg.AssessmentID,
+		arg.ItemIds,
 	)
-	return err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getAssessmentItemDetail = `-- name: GetAssessmentItemDetail :one
@@ -236,14 +268,12 @@ WHERE ai.assessment_id = $1
   AND ($4::text IS NULL OR ai.status::text = $4::text)
   AND ($5::text IS NULL OR cr.owner_user_id::text = $5::text)
   AND ($6::text IS NULL OR cr.reviewer_user_id::text = $6::text)
-  AND ($7::boolean IS NULL OR (
-    $7::boolean = TRUE
-    AND cr.owner_user_id IS NULL
+  AND (NOT COALESCE($7::boolean, FALSE) OR (
+    cr.owner_user_id IS NULL
     AND ai.status NOT IN ('validated', 'not_applicable')
   ))
-  AND ($8::boolean IS NULL OR (
-    $8::boolean = TRUE
-    AND ai.due_date < CURRENT_DATE
+  AND (NOT COALESCE($8::boolean, FALSE) OR (
+    ai.due_date < CURRENT_DATE
     AND ai.status NOT IN ('validated', 'not_applicable')
   ))
 ORDER BY fi.sort_order, fi.code

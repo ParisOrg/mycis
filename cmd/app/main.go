@@ -139,7 +139,7 @@ func runCreateAdmin(cfg config.Config, args []string) error {
 func runSeedFramework(cfg config.Config, args []string) error {
 	fs := flag.NewFlagSet("seed-framework", flag.ContinueOnError)
 	slug := fs.String("slug", "cis-v8-1", "framework slug")
-	force := fs.Bool("force", false, "delete and re-seed if framework already exists")
+	force := fs.Bool("force", false, "re-seed and sync if framework already exists")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

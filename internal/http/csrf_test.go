@@ -34,8 +34,9 @@ func TestLoginPageIncludesCSRFToken(t *testing.T) {
 	if token == "" {
 		t.Fatal("expected csrf token")
 	}
-	if cookie := findSessionCookie(t, rec.Result().Cookies()); cookie == nil {
-		t.Fatal("expected session cookie")
+	findSessionCookie(t, rec.Result().Cookies())
+	if got := len(rec.Header().Values("Set-Cookie")); got != 1 {
+		t.Fatalf("expected one Set-Cookie header, got %d", got)
 	}
 }
 
@@ -57,9 +58,7 @@ func TestLoginPageRecoversFromUndecodableSessionCookie(t *testing.T) {
 	if token := extractCSRFToken(t, rec.Body.String()); token == "" {
 		t.Fatal("expected csrf token")
 	}
-	if cookie := findSessionCookie(t, rec.Result().Cookies()); cookie == nil {
-		t.Fatal("expected replacement session cookie")
-	}
+	findSessionCookie(t, rec.Result().Cookies())
 }
 
 func TestProtectCSRFRejectsMissingToken(t *testing.T) {

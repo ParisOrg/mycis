@@ -23,6 +23,7 @@ import (
 type integrationHarness struct {
 	ctx      context.Context
 	rootDir  string
+	pool     *pgxpool.Pool
 	services *Services
 	queries  *db.Queries
 }
@@ -51,6 +52,7 @@ func newIntegrationHarness(t *testing.T) *integrationHarness {
 	return &integrationHarness{
 		ctx:      ctx,
 		rootDir:  rootDir,
+		pool:     pool,
 		services: New(pool),
 		queries:  db.New(pool),
 	}

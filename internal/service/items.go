@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"mycis/internal/db"
+	"mycis/internal/textutil"
 )
 
 type UpdateItemInput struct {
@@ -77,11 +78,12 @@ func (s *AssessmentItemService) GetDetail(ctx context.Context, itemID string) (I
 }
 
 func (s *AssessmentItemService) Update(ctx context.Context, actor db.User, input UpdateItemInput) error {
-	if err := validateUpdateItemInput(input); err != nil {
+	input, err := validateUpdateItemInput(input)
+	if err != nil {
 		return err
 	}
 
-	_, err := withTx(ctx, s.pool, func(q *db.Queries) (struct{}, error) {
+	_, err = withTx(ctx, s.pool, func(q *db.Queries) (struct{}, error) {
 		current, err := q.GetAssessmentItemDetail(ctx, input.ID)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -95,19 +97,29 @@ func (s *AssessmentItemService) Update(ctx context.Context, actor db.User, input
 			return struct{}{}, err
 		}
 		if actor.CanManageAssessments() {
-			if err := validateAssignableUser(ctx, q, input.OwnerUserID, "owner"); err != nil {
+			if _, err := ParseItemPriority(string(input.Priority)); err != nil {
 				return struct{}{}, err
 			}
-			if err := validateAssignableUser(ctx, q, input.ReviewerUserID, "reviewer"); err != nil {
-				return struct{}{}, err
+			if !sameUUIDPtr(input.OwnerUserID, ptrUUIDFromPG(current.OwnerUserID)) {
+				if err := validateAssignableUser(ctx, q, input.OwnerUserID, "owner"); err != nil {
+					return struct{}{}, err
+				}
+			}
+			if !sameUUIDPtr(input.ReviewerUserID, ptrUUIDFromPG(current.ReviewerUserID)) {
+				if err := validateAssignableUser(ctx, q, input.ReviewerUserID, "reviewer"); err != nil {
+					return struct{}{}, err
+				}
 			}
 		}
 
 		if err := validateUpdateItemState(input); err != nil {
 			return struct{}{}, err
 		}
+		if input.Status != db.AssessmentItemStatusBlocked {
+			input.BlockedReason = nil
+		}
 
-		if err := updateAssessmentItemRecord(ctx, q, actor.ID, input); err != nil {
+		if err := updateAssessmentItemRecord(ctx, q, actor.ID, current, input); err != nil {
 			return struct{}{}, err
 		}
 
@@ -130,18 +142,30 @@ func (s *AssessmentItemService) Update(ctx context.Context, actor db.User, input
 	return err
 }
 
-func validateUpdateItemInput(input UpdateItemInput) error {
+func validateUpdateItemInput(input UpdateItemInput) (UpdateItemInput, error) {
+	if _, err := ParseAssessmentItemStatus(string(input.Status)); err != nil {
+		return UpdateItemInput{}, err
+	}
+	if input.Score != nil && (*input.Score < 1 || *input.Score > 5) {
+		return UpdateItemInput{}, fmt.Errorf("%w: score must be between 1 and 5", ErrInvalidInput)
+	}
 	if input.Notes != nil {
-		if err := errIfTooLong(*input.Notes, maxNotesBytes, "notes"); err != nil {
-			return err
+		input.Notes = textutil.TrimPtr(*input.Notes)
+		if input.Notes != nil {
+			if err := errIfTooLong(*input.Notes, maxNotesBytes, "notes"); err != nil {
+				return UpdateItemInput{}, err
+			}
 		}
 	}
 	if input.BlockedReason != nil {
-		if err := errIfTooLong(*input.BlockedReason, maxBlockedReasonBytes, "blocked reason"); err != nil {
-			return err
+		input.BlockedReason = textutil.TrimPtr(*input.BlockedReason)
+		if input.BlockedReason != nil {
+			if err := errIfTooLong(*input.BlockedReason, maxBlockedReasonBytes, "blocked reason"); err != nil {
+				return UpdateItemInput{}, err
+			}
 		}
 	}
-	return nil
+	return input, nil
 }
 
 func restrictUpdateItemForActor(actor db.User, current db.GetAssessmentItemDetailRow, input UpdateItemInput) (UpdateItemInput, error) {
@@ -154,6 +178,10 @@ func restrictUpdateItemForActor(actor db.User, current db.GetAssessmentItemDetai
 
 	owner := ptrUUIDFromPG(current.OwnerUserID)
 	reviewer := ptrUUIDFromPG(current.ReviewerUserID)
+	isReviewer := reviewer != nil && *reviewer == actor.ID
+	if current.Status == db.AssessmentItemStatusValidated && !isReviewer {
+		return UpdateItemInput{}, ErrForbidden
+	}
 	if err := authorizeNonAdminItemUpdate(actor.ID, input.Status, owner, reviewer); err != nil {
 		return UpdateItemInput{}, err
 	}
@@ -197,26 +225,48 @@ func validateUpdateItemState(input UpdateItemInput) error {
 			return fmt.Errorf("%w: validated items require score", ErrInvalidInput)
 		}
 	}
-	if input.Status == db.AssessmentItemStatusNotApplicable && input.Notes == nil {
+	if input.Status == db.AssessmentItemStatusNotApplicable && (input.Notes == nil || strings.TrimSpace(*input.Notes) == "") {
 		return fmt.Errorf("%w: notes are required for not applicable", ErrInvalidInput)
 	}
-	if input.Status == db.AssessmentItemStatusBlocked && input.BlockedReason == nil {
+	if input.Status == db.AssessmentItemStatusBlocked && (input.BlockedReason == nil || strings.TrimSpace(*input.BlockedReason) == "") {
 		return fmt.Errorf("%w: blocked reason is required", ErrInvalidInput)
 	}
 	return nil
 }
 
-func updateValidationMetadata(status db.AssessmentItemStatus, actorID uuid.UUID) (*time.Time, *uuid.UUID) {
-	if status != db.AssessmentItemStatusValidated {
+func updateValidationMetadata(current db.GetAssessmentItemDetailRow, input UpdateItemInput, actorID uuid.UUID) (*time.Time, *uuid.UUID) {
+	if input.Status != db.AssessmentItemStatusValidated {
 		return nil, nil
+	}
+	if current.Status == db.AssessmentItemStatusValidated &&
+		sameInt32Ptr(current.Score, input.Score) &&
+		current.ValidatedAt.Valid &&
+		current.ValidatedBy.Valid {
+		validatedAt := current.ValidatedAt.Time
+		validatedBy := uuid.UUID(current.ValidatedBy.Bytes)
+		return &validatedAt, &validatedBy
 	}
 
 	now := time.Now().UTC()
 	return &now, &actorID
 }
 
-func updateAssessmentItemRecord(ctx context.Context, q *db.Queries, actorID uuid.UUID, input UpdateItemInput) error {
-	validatedAt, validatedBy := updateValidationMetadata(input.Status, actorID)
+func sameInt32Ptr(a, b *int32) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func sameUUIDPtr(a, b *uuid.UUID) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func updateAssessmentItemRecord(ctx context.Context, q *db.Queries, actorID uuid.UUID, current db.GetAssessmentItemDetailRow, input UpdateItemInput) error {
+	validatedAt, validatedBy := updateValidationMetadata(current, input, actorID)
 	_, err := q.UpdateAssessmentItem(ctx, db.UpdateAssessmentItemParams{
 		ID:            input.ID,
 		Status:        input.Status,

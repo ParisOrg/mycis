@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/gorilla/sessions"
 	"github.com/labstack/echo/v5"
 
 	"mycis/internal/db"
@@ -17,14 +18,29 @@ import (
 )
 
 func (s *Server) baseData(c *echo.Context, title, nav string) BaseData {
+	session, _ := s.session(c)
+	return s.baseDataWithSession(c, session, false, title, nav)
+}
+
+func (s *Server) baseDataWithSession(c *echo.Context, session *sessions.Session, dirty bool, title, nav string) BaseData {
+	var csrf string
+	var flashes []Flash
+	if session != nil {
+		var csrfChanged, flashesChanged bool
+		csrf, csrfChanged = ensureCSRFToken(session)
+		flashes, flashesChanged = popFlashesFromSession(session)
+		if dirty || csrfChanged || flashesChanged {
+			_ = session.Save(c.Request(), c.Response())
+		}
+	}
+
 	return BaseData{
 		Title:       title,
 		AppName:     s.cfg.AppName,
 		ActiveNav:   nav,
 		CurrentUser: s.currentUser(c),
-		CSRFToken:   s.csrfToken(c),
-		Flashes:     s.readFlashes(c),
-		Query:       c.QueryParams(),
+		CSRFToken:   csrf,
+		Flashes:     flashes,
 	}
 }
 
@@ -37,15 +53,10 @@ func (s *Server) redirectWithFlash(c *echo.Context, destination, kind, message s
 	return c.Redirect(http.StatusSeeOther, destination)
 }
 
-func (s *Server) readFlashes(c *echo.Context) []Flash {
-	session, err := s.session(c)
-	if err != nil {
-		return nil
-	}
-
+func popFlashesFromSession(session *sessions.Session) ([]Flash, bool) {
 	raw := session.Flashes()
-	if len(raw) > 0 {
-		_ = session.Save(c.Request(), c.Response())
+	if len(raw) == 0 {
+		return nil, false
 	}
 
 	flashes := make([]Flash, 0, len(raw))
@@ -63,7 +74,7 @@ func (s *Server) readFlashes(c *echo.Context) []Flash {
 			Message: parts[1],
 		})
 	}
-	return flashes
+	return flashes, true
 }
 
 func readItemFilters(c *echo.Context) service.AssessmentItemFilters {
@@ -171,17 +182,17 @@ func (s *Server) optionalDate(raw string) *time.Time {
 	return &parsed
 }
 
-func (s *Server) optionalInt32(raw string) *int32 {
+func (s *Server) optionalInt32(raw string) (*int32, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return nil
+		return nil, nil
 	}
 	parsed, err := strconv.ParseInt(raw, 10, 32)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	value := int32(parsed)
-	return &value
+	return &value, nil
 }
 
 func renderServiceError(c *echo.Context, err error) error {
@@ -192,7 +203,22 @@ func renderServiceError(c *echo.Context, err error) error {
 		return c.String(http.StatusNotFound, http.StatusText(http.StatusNotFound))
 	case errors.Is(err, service.ErrForbidden):
 		return c.String(http.StatusForbidden, http.StatusText(http.StatusForbidden))
+	case errors.Is(err, service.ErrConflict):
+		return c.String(http.StatusConflict, http.StatusText(http.StatusConflict))
 	default:
 		return c.String(http.StatusInternalServerError, http.StatusText(http.StatusInternalServerError))
+	}
+}
+
+func flashServiceError(err error, fallback string) string {
+	switch {
+	case errors.Is(err, service.ErrInvalidInput), errors.Is(err, service.ErrConflict):
+		return err.Error()
+	case errors.Is(err, service.ErrForbidden):
+		return "You do not have permission for this action."
+	case errors.Is(err, service.ErrNotFound):
+		return "The requested record was not found."
+	default:
+		return fallback
 	}
 }

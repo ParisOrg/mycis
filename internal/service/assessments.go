@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -92,10 +93,13 @@ func (s *AssessmentService) CreateAssessment(ctx context.Context, actor db.User,
 	if !actor.CanManageAssessments() {
 		return db.Assessment{}, ErrForbidden
 	}
+	if input.FrameworkID == uuid.Nil {
+		return db.Assessment{}, fmt.Errorf("%w: framework is required", ErrInvalidInput)
+	}
 	recordInput := assessmentRecordInput{
 		FrameworkID: input.FrameworkID,
-		Name:        input.Name,
-		Scope:       input.Scope,
+		Name:        strings.TrimSpace(input.Name),
+		Scope:       strings.TrimSpace(input.Scope),
 		StartDate:   input.StartDate,
 		DueDate:     input.DueDate,
 	}
@@ -103,9 +107,11 @@ func (s *AssessmentService) CreateAssessment(ctx context.Context, actor db.User,
 		return db.Assessment{}, err
 	}
 
-	return s.createAssessmentWithFramework(ctx, actor, recordInput, nil, "assessment_created", map[string]any{
-		"name":  input.Name,
-		"scope": input.Scope,
+	return withTx(ctx, s.pool, func(q *db.Queries) (db.Assessment, error) {
+		return createAssessmentWithFrameworkTx(ctx, q, actor, recordInput, nil, "assessment_created", map[string]any{
+			"name":  recordInput.Name,
+			"scope": recordInput.Scope,
+		})
 	})
 }
 
@@ -135,10 +141,14 @@ func (s *AssessmentService) BulkUpdateItems(ctx context.Context, actor db.User, 
 	}
 
 	_, err := withTx(ctx, s.pool, func(q *db.Queries) (struct{}, error) {
-		if err := applyBulkUpdateAction(ctx, q, actor, input); err != nil {
+		updatedIDs, err := applyBulkUpdateAction(ctx, q, actor, input)
+		if err != nil {
 			return struct{}{}, err
 		}
-		if err := createBulkUpdateAuditLogs(ctx, q, actor.ID, input.ItemIDs, input.Action); err != nil {
+		if len(updatedIDs) == 0 {
+			return struct{}{}, fmt.Errorf("%w: no matching items found in assessment", ErrInvalidInput)
+		}
+		if err := createBulkUpdateAuditLogs(ctx, q, actor.ID, updatedIDs, input.Action); err != nil {
 			return struct{}{}, err
 		}
 		return struct{}{}, nil
@@ -159,8 +169,8 @@ func (s *AssessmentService) CreateCycleFromPrevious(ctx context.Context, actor d
 		return db.Assessment{}, ErrForbidden
 	}
 	recordInput := assessmentRecordInput{
-		Name:      input.Name,
-		Scope:     input.Scope,
+		Name:      strings.TrimSpace(input.Name),
+		Scope:     strings.TrimSpace(input.Scope),
 		StartDate: input.StartDate,
 		DueDate:   input.DueDate,
 	}
@@ -171,38 +181,40 @@ func (s *AssessmentService) CreateCycleFromPrevious(ctx context.Context, actor d
 	return withTx(ctx, s.pool, func(q *db.Queries) (db.Assessment, error) {
 		prev, err := q.GetAssessmentByID(ctx, input.PreviousAssessmentID)
 		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return db.Assessment{}, ErrNotFound
+			}
 			return db.Assessment{}, fmt.Errorf("get previous assessment: %w", err)
 		}
 
 		recordInput.FrameworkID = prev.FrameworkID
 		return createAssessmentWithFrameworkTx(ctx, q, actor, recordInput, &input.PreviousAssessmentID, "cycle_created", map[string]any{
-			"name":                   input.Name,
-			"scope":                  input.Scope,
+			"name":                   recordInput.Name,
+			"scope":                  recordInput.Scope,
 			"previous_assessment_id": input.PreviousAssessmentID.String(),
 		})
 	})
 }
 
 func validateAssessmentInput(input assessmentRecordInput) error {
-	if input.Name == "" || input.Scope == "" {
+	name := strings.TrimSpace(input.Name)
+	scope := strings.TrimSpace(input.Scope)
+	if name == "" || scope == "" {
 		return fmt.Errorf("%w: name and scope are required", ErrInvalidInput)
 	}
-	if err := errIfTooLong(input.Name, maxAssessmentNameBytes, "assessment name"); err != nil {
+	if err := errIfTooLong(name, maxAssessmentNameBytes, "assessment name"); err != nil {
 		return err
 	}
-	if err := errIfTooLong(input.Scope, maxAssessmentScopeBytes, "scope"); err != nil {
+	if err := errIfTooLong(scope, maxAssessmentScopeBytes, "scope"); err != nil {
 		return err
+	}
+	if input.StartDate.IsZero() || input.DueDate.IsZero() {
+		return fmt.Errorf("%w: start date and due date are required", ErrInvalidInput)
 	}
 	if input.DueDate.Before(input.StartDate) {
 		return fmt.Errorf("%w: due date must be after start date", ErrInvalidInput)
 	}
 	return nil
-}
-
-func (s *AssessmentService) createAssessmentWithFramework(ctx context.Context, actor db.User, input assessmentRecordInput, previousAssessmentID *uuid.UUID, action string, payload map[string]any) (db.Assessment, error) {
-	return withTx(ctx, s.pool, func(q *db.Queries) (db.Assessment, error) {
-		return createAssessmentWithFrameworkTx(ctx, q, actor, input, previousAssessmentID, action, payload)
-	})
 }
 
 func createAssessmentWithFrameworkTx(ctx context.Context, q assessmentMutationQueries, actor db.User, input assessmentRecordInput, previousAssessmentID *uuid.UUID, action string, payload map[string]any) (db.Assessment, error) {
@@ -271,13 +283,16 @@ func validateBulkUpdateInput(input BulkUpdateInput) error {
 			return fmt.Errorf("%w: reviewer is required", ErrInvalidInput)
 		}
 	case bulkActionSetDueDate:
-		if input.DueDate == nil {
+		if input.DueDate == nil || input.DueDate.IsZero() {
 			return fmt.Errorf("%w: due date is required", ErrInvalidInput)
 		}
 	case bulkActionSetPriority:
 		if input.Priority == nil {
 			return fmt.Errorf("%w: priority is required", ErrInvalidInput)
 		}
+		if _, err := ParseItemPriority(string(*input.Priority)); err != nil {
+			return err
+		}
 	default:
 		return fmt.Errorf("%w: unsupported bulk action", ErrInvalidInput)
 	}
@@ -285,71 +300,77 @@ func validateBulkUpdateInput(input BulkUpdateInput) error {
 	return nil
 }
 
-func applyBulkUpdateAction(ctx context.Context, q *db.Queries, actor db.User, input BulkUpdateInput) error {
+func applyBulkUpdateAction(ctx context.Context, q *db.Queries, actor db.User, input BulkUpdateInput) ([]uuid.UUID, error) {
 	switch input.Action {
 	case bulkActionAssignOwner:
 		if err := validateAssignableUser(ctx, q, input.UserID, "owner"); err != nil {
-			return err
+			return nil, err
 		}
-		return applyBulkAssignOwner(ctx, q, input)
+		return applyBulkAssignOwner(ctx, q, actor.ID, input)
 	case bulkActionAssignReviewer:
 		if err := validateAssignableUser(ctx, q, input.UserID, "reviewer"); err != nil {
-			return err
+			return nil, err
 		}
-		return applyBulkAssignReviewer(ctx, q, input)
+		return applyBulkAssignReviewer(ctx, q, actor.ID, input)
 	case bulkActionSetDueDate:
 		return applyBulkSetDueDate(ctx, q, actor.ID, input)
 	case bulkActionSetPriority:
 		return applyBulkSetPriority(ctx, q, actor.ID, input)
 	default:
-		return fmt.Errorf("%w: unsupported bulk action", ErrInvalidInput)
+		return nil, fmt.Errorf("%w: unsupported bulk action", ErrInvalidInput)
 	}
 }
 
-func applyBulkAssignOwner(ctx context.Context, q *db.Queries, input BulkUpdateInput) error {
-	if err := q.BulkAssignControlRecordOwner(ctx, db.BulkAssignControlRecordOwnerParams{
-		Column1:      input.ItemIDs,
+func applyBulkAssignOwner(ctx context.Context, q *db.Queries, actorID uuid.UUID, input BulkUpdateInput) ([]uuid.UUID, error) {
+	updatedIDs, err := q.BulkAssignControlRecordOwner(ctx, db.BulkAssignControlRecordOwnerParams{
 		OwnerUserID:  pgUUIDFromPtr(input.UserID),
 		AssessmentID: input.AssessmentID,
-	}); err != nil {
-		return fmt.Errorf("bulk assign owner: %w", err)
+		ItemIds:      input.ItemIDs,
+		UpdatedBy:    pgUUID(actorID),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("bulk assign owner: %w", err)
 	}
-	return nil
+	return updatedIDs, nil
 }
 
-func applyBulkAssignReviewer(ctx context.Context, q *db.Queries, input BulkUpdateInput) error {
-	if err := q.BulkAssignControlRecordReviewer(ctx, db.BulkAssignControlRecordReviewerParams{
-		Column1:        input.ItemIDs,
+func applyBulkAssignReviewer(ctx context.Context, q *db.Queries, actorID uuid.UUID, input BulkUpdateInput) ([]uuid.UUID, error) {
+	updatedIDs, err := q.BulkAssignControlRecordReviewer(ctx, db.BulkAssignControlRecordReviewerParams{
 		ReviewerUserID: pgUUIDFromPtr(input.UserID),
 		AssessmentID:   input.AssessmentID,
-	}); err != nil {
-		return fmt.Errorf("bulk assign reviewer: %w", err)
+		ItemIds:        input.ItemIDs,
+		UpdatedBy:      pgUUID(actorID),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("bulk assign reviewer: %w", err)
 	}
-	return nil
+	return updatedIDs, nil
 }
 
-func applyBulkSetDueDate(ctx context.Context, q *db.Queries, actorID uuid.UUID, input BulkUpdateInput) error {
-	if err := q.BulkSetDueDate(ctx, db.BulkSetDueDateParams{
-		AssessmentID: input.AssessmentID,
-		Column2:      input.ItemIDs,
+func applyBulkSetDueDate(ctx context.Context, q *db.Queries, actorID uuid.UUID, input BulkUpdateInput) ([]uuid.UUID, error) {
+	updatedIDs, err := q.BulkSetDueDate(ctx, db.BulkSetDueDateParams{
 		DueDate:      *input.DueDate,
 		UpdatedBy:    pgUUID(actorID),
-	}); err != nil {
-		return fmt.Errorf("bulk set due date: %w", err)
+		AssessmentID: input.AssessmentID,
+		ItemIds:      input.ItemIDs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("bulk set due date: %w", err)
 	}
-	return nil
+	return updatedIDs, nil
 }
 
-func applyBulkSetPriority(ctx context.Context, q *db.Queries, actorID uuid.UUID, input BulkUpdateInput) error {
-	if err := q.BulkSetPriority(ctx, db.BulkSetPriorityParams{
-		AssessmentID: input.AssessmentID,
-		Column2:      input.ItemIDs,
+func applyBulkSetPriority(ctx context.Context, q *db.Queries, actorID uuid.UUID, input BulkUpdateInput) ([]uuid.UUID, error) {
+	updatedIDs, err := q.BulkSetPriority(ctx, db.BulkSetPriorityParams{
 		Priority:     *input.Priority,
 		UpdatedBy:    pgUUID(actorID),
-	}); err != nil {
-		return fmt.Errorf("bulk set priority: %w", err)
+		AssessmentID: input.AssessmentID,
+		ItemIds:      input.ItemIDs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("bulk set priority: %w", err)
 	}
-	return nil
+	return updatedIDs, nil
 }
 
 func createBulkUpdateAuditLogs(ctx context.Context, q *db.Queries, actorID uuid.UUID, itemIDs []uuid.UUID, action string) error {

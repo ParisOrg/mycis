@@ -102,8 +102,8 @@ func SummarizeDescription(description string) string {
 	if idx := strings.Index(trimmed, ". "); idx >= 0 {
 		trimmed = trimmed[:idx+1]
 	}
-	if len(trimmed) > 220 {
-		trimmed = strings.TrimSpace(trimmed[:220])
+	if runes := []rune(trimmed); len(runes) > 220 {
+		trimmed = strings.TrimSpace(string(runes[:220]))
 		trimmed = strings.TrimRight(trimmed, ",;:-")
 		trimmed += "..."
 	}

@@ -29,15 +29,6 @@ WHERE a.id = sqlc.arg(previous_assessment_id)::uuid
   AND fi.is_active
   AND fg.is_active;
 
--- name: GetControlRecord :one
-SELECT * FROM control_records WHERE id = $1;
-
--- name: GetControlRecordByAssessmentItem :one
-SELECT cr.*
-FROM control_records cr
-JOIN assessment_items ai ON ai.control_record_id = cr.id
-WHERE ai.id = $1;
-
 -- name: UpdateControlRecordOwner :exec
 UPDATE control_records
 SET owner_user_id = $2,
@@ -57,24 +48,44 @@ SET notes = $2,
     updated_at = NOW()
 WHERE id = $1;
 
--- name: BulkAssignControlRecordOwner :exec
-UPDATE control_records
-SET owner_user_id = $2,
-    updated_at = NOW()
-WHERE id = ANY(
-  SELECT ai.control_record_id
+-- name: BulkAssignControlRecordOwner :many
+WITH updated_controls AS (
+  UPDATE control_records cr
+  SET owner_user_id = sqlc.arg(owner_user_id),
+      updated_at = NOW()
   FROM assessment_items ai
-  WHERE ai.assessment_id = $3
-    AND ai.id = ANY($1::uuid[])
-);
+  WHERE ai.control_record_id = cr.id
+    AND ai.assessment_id = sqlc.arg(assessment_id)::uuid
+    AND ai.id = ANY(sqlc.arg(item_ids)::uuid[])
+  RETURNING ai.id
+),
+touched_items AS (
+  UPDATE assessment_items ai
+  SET updated_by = sqlc.arg(updated_by),
+      updated_at = NOW()
+  FROM updated_controls uc
+  WHERE ai.id = uc.id
+  RETURNING ai.id
+)
+SELECT id FROM touched_items;
 
--- name: BulkAssignControlRecordReviewer :exec
-UPDATE control_records
-SET reviewer_user_id = $2,
-    updated_at = NOW()
-WHERE id = ANY(
-  SELECT ai.control_record_id
+-- name: BulkAssignControlRecordReviewer :many
+WITH updated_controls AS (
+  UPDATE control_records cr
+  SET reviewer_user_id = sqlc.arg(reviewer_user_id),
+      updated_at = NOW()
   FROM assessment_items ai
-  WHERE ai.assessment_id = $3
-    AND ai.id = ANY($1::uuid[])
-);
+  WHERE ai.control_record_id = cr.id
+    AND ai.assessment_id = sqlc.arg(assessment_id)::uuid
+    AND ai.id = ANY(sqlc.arg(item_ids)::uuid[])
+  RETURNING ai.id
+),
+touched_items AS (
+  UPDATE assessment_items ai
+  SET updated_by = sqlc.arg(updated_by),
+      updated_at = NOW()
+  FROM updated_controls uc
+  WHERE ai.id = uc.id
+  RETURNING ai.id
+)
+SELECT id FROM touched_items;

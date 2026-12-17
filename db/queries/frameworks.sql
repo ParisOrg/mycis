@@ -18,29 +18,6 @@ FROM frameworks
 WHERE slug = $1
   AND version = $2;
 
--- name: GetFrameworkByID :one
-SELECT *
-FROM frameworks
-WHERE id = $1;
-
--- name: CreateFrameworkGroup :one
-INSERT INTO framework_groups (
-  framework_id,
-  code,
-  title,
-  summary,
-  description,
-  sort_order
-) VALUES (
-  $1,
-  $2,
-  $3,
-  $4,
-  $5,
-  $6
-)
-RETURNING *;
-
 -- name: UpsertFrameworkGroup :one
 INSERT INTO framework_groups (
   framework_id,
@@ -63,32 +40,6 @@ ON CONFLICT (framework_id, code) DO UPDATE
       description = EXCLUDED.description,
       sort_order  = EXCLUDED.sort_order,
       is_active   = TRUE
-RETURNING *;
-
--- name: CreateFrameworkItem :one
-INSERT INTO framework_items (
-  framework_id,
-  framework_group_id,
-  code,
-  title,
-  summary,
-  description,
-  sort_order,
-  asset_class,
-  security_function,
-  tags
-) VALUES (
-  $1,
-  $2,
-  $3,
-  $4,
-  $5,
-  $6,
-  $7,
-  $8,
-  $9,
-  $10
-)
 RETURNING *;
 
 -- name: UpsertFrameworkItem :one
@@ -153,13 +104,10 @@ SELECT
 FROM frameworks f
 LEFT JOIN framework_groups fg ON fg.framework_id = f.id
   AND fg.is_active
-LEFT JOIN framework_items fi ON fi.framework_id = f.id
+LEFT JOIN framework_items fi ON fi.framework_group_id = fg.id
   AND fi.is_active
 GROUP BY f.id
 ORDER BY f.created_at DESC;
-
--- name: DeleteFramework :exec
-DELETE FROM frameworks WHERE id = $1;
 
 -- name: ListFrameworkGroupsByFramework :many
 SELECT

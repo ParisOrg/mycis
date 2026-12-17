@@ -152,19 +152,19 @@
       <p class="assessment-eyebrow">Queue</p>
       <h3 class="assessment-queue-title">Controls to move next</h3>
     </div>
-    <p class="assessment-queue-copy">Workflow, ownership, due date, and score stay in one scan line on desktop. Bulk changes appear only after you select controls.</p>
+    <p class="assessment-queue-copy">Workflow, ownership, due date, and score stay in one scan line on desktop.{{ if and .CurrentUser .CurrentUser.CanManageAssessments }} Bulk changes appear only after you select controls.{{ end }}</p>
   </div>
 
   <form data-bulk-form action="/assessments/{{ .Assessment.ID }}/bulk" method="post">
-    {{ template "csrf_field" . }}
+    {{ if and .CurrentUser .CurrentUser.CanManageAssessments }}
+      {{ template "csrf_field" . }}
 
-    <div data-bulk-bar class="bulk-bar">
-      <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-6 py-3">
-        <div class="space-y-0.5">
-          <span class="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">Bulk changes</span>
-          <span class="text-sm font-medium" data-selected-count>0 selected</span>
-        </div>
-        {{ if and .CurrentUser .CurrentUser.CanManageAssessments }}
+      <div data-bulk-bar class="bulk-bar">
+        <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-6 py-3">
+          <div class="space-y-0.5">
+            <span class="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">Bulk changes</span>
+            <span class="text-sm font-medium" data-selected-count>0 selected</span>
+          </div>
           <div class="flex flex-wrap items-center gap-2">
             <select class="select h-8 text-sm" data-bulk-action="assign_owner" data-bulk-field="user_id">
               <option value="">Assign owner</option>
@@ -197,14 +197,14 @@
             <input type="hidden" name="due_date" />
             <input type="hidden" name="priority" />
           </div>
-        {{ end }}
+        </div>
       </div>
-    </div>
 
-    <div class="assessment-bulk-inline">
-      <span class="assessment-bulk-inline-dot"></span>
-      <p>Select controls to change owner, reviewer, due date, or priority in one pass.</p>
-    </div>
+      <div class="assessment-bulk-inline">
+        <span class="assessment-bulk-inline-dot"></span>
+        <p>Select controls to change owner, reviewer, due date, or priority in one pass.</p>
+      </div>
+    {{ end }}
 
     <div class="assessment-table-wrap hidden lg:block overflow-x-auto">
       <table class="assessment-table table w-full text-sm">
@@ -214,16 +214,16 @@
               <th class="w-10"><input class="input" data-select-all type="checkbox" /></th>
             {{ end }}
             <th>Control</th>
-            <th class="hidden lg:table-cell">Workflow</th>
+            <th>Workflow</th>
             <th class="hidden xl:table-cell">Assignments</th>
-            <th class="hidden lg:table-cell">Due date</th>
+            <th>Due date</th>
             <th class="hidden 2xl:table-cell text-right">Score</th>
           </tr>
         </thead>
         <tbody>
           {{ range .QueueRows }}
             {{ if .ShowGroup }}
-              <tr class="assessment-group-row hidden lg:table-row">
+              <tr class="assessment-group-row">
                 <td colspan="{{ if and $.CurrentUser $.CurrentUser.CanManageAssessments }}6{{ else }}5{{ end }}">
                   Group {{ .Item.GroupCode }} · {{ .Item.GroupTitle }}
                 </td>
@@ -237,25 +237,12 @@
                 <div class="assessment-control-cell">
                   <div class="assessment-control-code-row">
                     <span class="assessment-control-code">{{ .Item.ItemCode }}</span>
-                    <span class="assessment-control-group lg:hidden">Group {{ .Item.GroupCode }}</span>
                   </div>
                   <a class="assessment-control-link" href="/items/{{ .Item.ID }}">{{ .Item.ItemTitle }}</a>
                   <p class="assessment-control-summary">{{ .Item.ItemSummary }}</p>
-                  <div class="assessment-control-mobile-meta lg:hidden">
-                    <span class="{{ statusClass .Item.Status }}">{{ statusLabel .Item.Status }}</span>
-                    <span>{{ itemPriority .Item.Priority }} priority</span>
-                    <span>Due {{ formatDate .Item.DueDate }}</span>
-                    <span>
-                      {{ if .Item.OwnerName }}
-                        Owner {{ .Item.OwnerName }}
-                      {{ else }}
-                        Unassigned owner
-                      {{ end }}
-                    </span>
-                  </div>
                 </div>
               </td>
-              <td class="hidden lg:table-cell">
+              <td>
                 <div class="assessment-workflow-cell">
                   <span class="{{ statusClass .Item.Status }}">{{ statusLabel .Item.Status }}</span>
                   <span class="assessment-cell-note">{{ itemPriority .Item.Priority }} priority</span>
@@ -276,11 +263,11 @@
                   </div>
                 </div>
               </td>
-              <td class="hidden lg:table-cell">
+              <td>
                 <div class="assessment-date-cell {{ if boolValue .Item.IsOverdue }}assessment-date-cell--overdue{{ end }}">
                   <span>{{ formatDate .Item.DueDate }}</span>
                   {{ if boolValue .Item.IsOverdue }}
-                    <span class="assessment-cell-note">{{ daysOverdue .Item.DueDate }} days late</span>
+                    <span class="assessment-cell-note">{{ $d := daysOverdue .Item.DueDate }}{{ $d }} {{ if eq $d 1 }}day{{ else }}days{{ end }} late</span>
                   {{ else }}
                     <span class="assessment-cell-note">planned due date</span>
                   {{ end }}

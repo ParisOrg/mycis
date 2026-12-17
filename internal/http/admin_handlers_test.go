@@ -99,10 +99,15 @@ func TestPopEditUserFormStateSavesSessionOnce(t *testing.T) {
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
 
-	form, open := s.popEditUserFormState(c)
-	if !open {
-		t.Fatal("expected edit dialog state to open")
+	loadedSession, err := s.session(c)
+	if err != nil {
+		t.Fatal(err)
 	}
+	form, open, changed := popEditUserFormStateFromSession(loadedSession)
+	if !open || !changed {
+		t.Fatal("expected edit dialog state to open and mark session changed")
+	}
+	_ = s.baseDataWithSession(c, loadedSession, changed, "Users", "users")
 	if form != (UserEditFormData{
 		ID:    "user-123",
 		Name:  "Edited User",

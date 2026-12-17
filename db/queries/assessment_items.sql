@@ -39,14 +39,12 @@ WHERE ai.assessment_id = $1
   AND (sqlc.narg(status)::text IS NULL OR ai.status::text = sqlc.narg(status)::text)
   AND (sqlc.narg(owner_user_id)::text IS NULL OR cr.owner_user_id::text = sqlc.narg(owner_user_id)::text)
   AND (sqlc.narg(reviewer_user_id)::text IS NULL OR cr.reviewer_user_id::text = sqlc.narg(reviewer_user_id)::text)
-  AND (sqlc.narg(unassigned)::boolean IS NULL OR (
-    sqlc.narg(unassigned)::boolean = TRUE
-    AND cr.owner_user_id IS NULL
+  AND (NOT COALESCE(sqlc.narg(unassigned)::boolean, FALSE) OR (
+    cr.owner_user_id IS NULL
     AND ai.status NOT IN ('validated', 'not_applicable')
   ))
-  AND (sqlc.narg(overdue)::boolean IS NULL OR (
-    sqlc.narg(overdue)::boolean = TRUE
-    AND ai.due_date < CURRENT_DATE
+  AND (NOT COALESCE(sqlc.narg(overdue)::boolean, FALSE) OR (
+    ai.due_date < CURRENT_DATE
     AND ai.status NOT IN ('validated', 'not_applicable')
   ))
 ORDER BY fi.sort_order, fi.code;
@@ -146,18 +144,20 @@ SET status = $2,
 WHERE id = $1
 RETURNING *;
 
--- name: BulkSetDueDate :exec
+-- name: BulkSetDueDate :many
 UPDATE assessment_items
-SET due_date = $3,
-    updated_by = $4,
+SET due_date = sqlc.arg(due_date),
+    updated_by = sqlc.arg(updated_by),
     updated_at = NOW()
-WHERE assessment_id = $1
-  AND id = ANY($2::uuid[]);
+WHERE assessment_id = sqlc.arg(assessment_id)::uuid
+  AND id = ANY(sqlc.arg(item_ids)::uuid[])
+RETURNING id;
 
--- name: BulkSetPriority :exec
+-- name: BulkSetPriority :many
 UPDATE assessment_items
-SET priority = $3,
-    updated_by = $4,
+SET priority = sqlc.arg(priority),
+    updated_by = sqlc.arg(updated_by),
     updated_at = NOW()
-WHERE assessment_id = $1
-  AND id = ANY($2::uuid[]);
+WHERE assessment_id = sqlc.arg(assessment_id)::uuid
+  AND id = ANY(sqlc.arg(item_ids)::uuid[])
+RETURNING id;

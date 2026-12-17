@@ -167,3 +167,61 @@ func TestDashboardGetCountsOnlyOpenUnassignedItems(t *testing.T) {
 		t.Fatalf("unexpected unassigned item count: got %d want %d", got, want)
 	}
 }
+
+func TestDashboardExcludesNotApplicableItemsFromScores(t *testing.T) {
+	h := newIntegrationHarness(t)
+
+	slug := fmt.Sprintf("dashboard-na-%d", time.Now().UnixNano())
+	h.writeFrameworkSeed(t, slug, testFrameworkSeedYAML(slug, "1.0.0", "1.1", "1.2"))
+	if err := h.services.Frameworks.SeedFramework(h.ctx, slug, false); err != nil {
+		t.Fatal(err)
+	}
+
+	admin := h.createAdmin(t)
+	framework := h.onlyFramework(t)
+	assessment, err := h.services.Assessments.CreateAssessment(h.ctx, admin, CreateAssessmentInput{
+		FrameworkID: framework.ID, Name: "NA Score Assessment", Scope: "Prod",
+		StartDate: time.Date(2026, time.April, 1, 0, 0, 0, 0, time.UTC),
+		DueDate:   time.Date(2026, time.April, 30, 0, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	items, err := h.services.Assessments.ListAssessmentItems(h.ctx, assessment.ID.String(), AssessmentItemFilters{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	highScore := int32(5)
+	if err := h.services.Items.Update(h.ctx, admin, UpdateItemInput{
+		ID: items[0].ID, Status: db.AssessmentItemStatusValidated, Score: &highScore,
+		Priority: items[0].Priority, DueDate: items[0].DueDate,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	lowScore := int32(1)
+	naNotes := "Out of scope"
+	if err := h.services.Items.Update(h.ctx, admin, UpdateItemInput{
+		ID: items[1].ID, Status: db.AssessmentItemStatusNotApplicable, Score: &lowScore,
+		Priority: items[1].Priority, DueDate: items[1].DueDate, Notes: &naNotes,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	dashboard, err := h.services.Dashboard.Get(h.ctx, assessment.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dashboard.LowScore) != 0 {
+		t.Fatalf("expected not_applicable item to be excluded from LowScore, got %d items", len(dashboard.LowScore))
+	}
+	avg, err := dashboard.Overview.AverageScore.Float64Value()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if avg.Float64 != 5.0 {
+		t.Fatalf("expected average score 5.0 excluding not_applicable item, got %.1f", avg.Float64)
+	}
+}

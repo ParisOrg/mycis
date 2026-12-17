@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/gorilla/sessions"
 	"github.com/labstack/echo/v5"
 )
 
@@ -48,24 +49,18 @@ func (s *Server) protectCSRF(next echo.HandlerFunc) echo.HandlerFunc {
 	}
 }
 
-func (s *Server) csrfToken(c *echo.Context) string {
-	session, err := s.session(c)
-	if err != nil {
-		return ""
-	}
-
+func ensureCSRFToken(session *sessions.Session) (string, bool) {
 	if token, _ := session.Values[csrfTokenSessionKey].(string); token != "" {
-		return token
+		return token, false
 	}
 
 	token, err := newCSRFToken()
 	if err != nil {
-		return ""
+		return "", false
 	}
 
 	session.Values[csrfTokenSessionKey] = token
-	_ = session.Save(c.Request(), c.Response())
-	return token
+	return token, true
 }
 
 func newCSRFToken() (string, error) {

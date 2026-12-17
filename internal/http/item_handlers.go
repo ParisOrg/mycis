@@ -22,7 +22,7 @@ func (s *Server) itemDetailPage(c *echo.Context) error {
 	}
 	users, err := s.services.Auth.ListUsers(c.Request().Context())
 	if err != nil {
-		return c.String(http.StatusInternalServerError, err.Error())
+		return renderServiceError(c, err)
 	}
 
 	currentUser := s.currentUser(c)
@@ -54,7 +54,7 @@ func (s *Server) itemUpdatePost(c *echo.Context) error {
 	}
 
 	if err := s.services.Items.Update(c.Request().Context(), *user, input); err != nil {
-		return s.redirectWithFlash(c, "/items/"+itemID, "error", err.Error())
+		return s.redirectWithFlash(c, "/items/"+itemID, "error", flashServiceError(err, "Could not update the item."))
 	}
 
 	return s.redirectWithFlash(c, "/items/"+itemID, "success", "Item updated.")
@@ -67,7 +67,7 @@ func (s *Server) itemCommentPost(c *echo.Context) error {
 		return err
 	}
 	if err := s.services.Items.AddComment(c.Request().Context(), *s.currentUser(c), itemID, form.Get("body")); err != nil {
-		return s.redirectWithFlash(c, "/items/"+itemID, "error", err.Error())
+		return s.redirectWithFlash(c, "/items/"+itemID, "error", flashServiceError(err, "Could not add the comment."))
 	}
 	return s.redirectWithFlash(c, "/items/"+itemID, "success", "Comment added.")
 }
@@ -79,7 +79,7 @@ func (s *Server) itemEvidencePost(c *echo.Context) error {
 		return err
 	}
 	if err := s.services.Items.AddEvidenceLink(c.Request().Context(), *s.currentUser(c), itemID, form.Get("label"), form.Get("url")); err != nil {
-		return s.redirectWithFlash(c, "/items/"+itemID, "error", err.Error())
+		return s.redirectWithFlash(c, "/items/"+itemID, "error", flashServiceError(err, "Could not add the evidence link."))
 	}
 	return s.redirectWithFlash(c, "/items/"+itemID, "success", "Evidence link added.")
 }
@@ -90,10 +90,15 @@ func (s *Server) readItemUpdateInput(form url.Values, itemID uuid.UUID, canManag
 		return service.UpdateItemInput{}, err
 	}
 
+	score, err := s.optionalInt32(form.Get("score"))
+	if err != nil {
+		return service.UpdateItemInput{}, fmt.Errorf("Enter a valid score.")
+	}
+
 	input := service.UpdateItemInput{
 		ID:            itemID,
 		Status:        status,
-		Score:         s.optionalInt32(form.Get("score")),
+		Score:         score,
 		Notes:         textutil.TrimPtr(form.Get("notes")),
 		BlockedReason: textutil.TrimPtr(form.Get("blocked_reason")),
 	}

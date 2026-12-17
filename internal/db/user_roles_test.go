@@ -5,12 +5,18 @@ import "testing"
 func TestParseUserRole(t *testing.T) {
 	t.Parallel()
 
-	role, err := ParseUserRole(" assessment_manager ")
+	role, err := ParseUserRole(" ASSESSMENT_MANAGER ")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if role != UserRoleAssessmentManager {
 		t.Fatalf("unexpected role: %s", role)
+	}
+
+	for _, invalid := range []string{"", "   ", "superadmin"} {
+		if _, err := ParseUserRole(invalid); err == nil {
+			t.Fatalf("expected error for role %q", invalid)
+		}
 	}
 }
 
@@ -46,6 +52,10 @@ func TestUserPermissions(t *testing.T) {
 			name: "viewer",
 			user: User{Role: UserRoleViewer},
 		},
+		{
+			name: "unknown role fails closed",
+			user: User{Role: UserRole("unknown")},
+		},
 	}
 
 	for _, tt := range tests {
@@ -61,6 +71,17 @@ func TestUserPermissions(t *testing.T) {
 			if got := tt.user.CanEditAssignedItems(); got != tt.wantEditAssignedItems {
 				t.Fatalf("CanEditAssignedItems() = %t, want %t", got, tt.wantEditAssignedItems)
 			}
+			if got := tt.user.CanBeAssignedItems(); got != tt.wantEditAssignedItems {
+				t.Fatalf("CanBeAssignedItems() = %t, want %t", got, tt.wantEditAssignedItems)
+			}
 		})
+	}
+}
+
+func TestUserRoleLabelFallsBackForUnknownRole(t *testing.T) {
+	t.Parallel()
+
+	if got := UserRole("custom").Label(); got != "custom" {
+		t.Fatalf("unexpected fallback label: %q", got)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -49,6 +50,11 @@ func (s *FrameworkService) ListGroupsByFramework(ctx context.Context, frameworkI
 }
 
 func (s *FrameworkService) SeedFramework(ctx context.Context, slug string, force bool) error {
+	slug = strings.TrimSpace(slug)
+	if slug == "" || slug == "." || slug == ".." || filepath.Base(slug) != slug {
+		return fmt.Errorf("%w: invalid framework slug", ErrInvalidInput)
+	}
+
 	path := filepath.Join("seed", "frameworks", slug+".yaml")
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -58,6 +64,9 @@ func (s *FrameworkService) SeedFramework(ctx context.Context, slug string, force
 	doc, err := seed.LoadDocument(data)
 	if err != nil {
 		return err
+	}
+	if doc.Framework.Slug != slug {
+		return fmt.Errorf("%w: seed slug %q does not match requested slug %q", ErrInvalidInput, doc.Framework.Slug, slug)
 	}
 
 	_, err = withTx(ctx, s.pool, func(q *db.Queries) (struct{}, error) {

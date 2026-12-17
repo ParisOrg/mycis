@@ -17,16 +17,21 @@ import (
 
 func withTx[T any](ctx context.Context, pool *pgxpool.Pool, fn func(*db.Queries) (T, error)) (T, error) {
 	var zero T
+	if pool == nil {
+		return zero, fmt.Errorf("begin tx: database pool is not configured")
+	}
 
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return zero, fmt.Errorf("begin tx: %w", err)
 	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
 
 	queries := db.New(tx)
 	result, err := fn(queries)
 	if err != nil {
-		_ = tx.Rollback(ctx)
 		return zero, err
 	}
 

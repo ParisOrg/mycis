@@ -31,6 +31,10 @@ func errIfTooLong(s string, maxBytes int, field string) error {
 
 // ValidateEvidenceURL returns the trimmed URL if it is an absolute https URL with a host.
 func ValidateEvidenceURL(raw string) (string, error) {
+	if strings.ContainsAny(raw, "\r\n") {
+		return "", fmt.Errorf("%w: invalid URL", ErrInvalidInput)
+	}
+	raw = strings.TrimSpace(raw)
 	if err := errIfTooLong(raw, maxEvidenceURLLength, "evidence URL"); err != nil {
 		return "", err
 	}
@@ -38,11 +42,8 @@ func ValidateEvidenceURL(raw string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: invalid URL", ErrInvalidInput)
 	}
-	if !strings.EqualFold(u.Scheme, "https") || u.Host == "" || u.Opaque != "" {
+	if !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" || u.Opaque != "" {
 		return "", fmt.Errorf("%w: evidence URL must be an https link with a host", ErrInvalidInput)
-	}
-	if strings.ContainsAny(raw, "\r\n") {
-		return "", fmt.Errorf("%w: invalid URL", ErrInvalidInput)
 	}
 	return raw, nil
 }
@@ -90,7 +91,7 @@ func ValidateEmailForStorage(raw string) (string, error) {
 		return "", fmt.Errorf("%w: email is required", ErrInvalidInput)
 	}
 	addr, err := mail.ParseAddress(trimmed)
-	if err != nil {
+	if err != nil || addr.Name != "" || !strings.EqualFold(addr.Address, trimmed) {
 		return "", fmt.Errorf("%w: invalid email address", ErrInvalidInput)
 	}
 	norm := strings.ToLower(addr.Address)
@@ -107,7 +108,7 @@ func NormalizeEmailForAuth(raw string) (string, error) {
 		return "", ErrUnauthorized
 	}
 	addr, err := mail.ParseAddress(trimmed)
-	if err != nil {
+	if err != nil || addr.Name != "" || !strings.EqualFold(addr.Address, trimmed) {
 		return "", ErrUnauthorized
 	}
 	norm := strings.ToLower(addr.Address)

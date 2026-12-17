@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"mycis/internal/auth"
@@ -32,7 +34,7 @@ func (s *AuthService) Authenticate(ctx context.Context, email, password string) 
 		return db.User{}, fmt.Errorf("get user by email: %w", err)
 	}
 
-	match, err := auth.ComparePassword(user.PasswordHash, password)
+	match, err := auth.ComparePassword(user.PasswordHash, strings.TrimSpace(password))
 	if err != nil {
 		return db.User{}, fmt.Errorf("compare password: %w", err)
 	}
@@ -114,17 +116,38 @@ func (s *AuthService) CreateUserWithPassword(ctx context.Context, name, email, p
 		MustChangePassword: mustChange,
 	})
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return db.User{}, fmt.Errorf("%w: email already exists", ErrConflict)
+		}
 		return db.User{}, fmt.Errorf("create user: %w", err)
 	}
 
 	return user, nil
 }
 
-func (s *AuthService) ChangePassword(ctx context.Context, userID string, password string) error {
+func (s *AuthService) ChangePassword(ctx context.Context, userID, currentPassword, password string) error {
 	id, err := uuidFromString(userID)
 	if err != nil {
 		return err
 	}
+
+	user, err := s.queries.GetUserByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		return fmt.Errorf("get user: %w", err)
+	}
+
+	match, err := auth.ComparePassword(user.PasswordHash, strings.TrimSpace(currentPassword))
+	if err != nil {
+		return fmt.Errorf("compare password: %w", err)
+	}
+	if !match {
+		return fmt.Errorf("%w: current password is incorrect", ErrInvalidInput)
+	}
+
 	password, err = normalizePassword(password)
 	if err != nil {
 		return err
@@ -135,17 +158,22 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID string, passwor
 		return fmt.Errorf("hash password: %w", err)
 	}
 
-	if err := s.queries.UpdateUserPassword(ctx, db.UpdateUserPasswordParams{
+	rows, err := s.queries.UpdateUserPassword(ctx, db.UpdateUserPasswordParams{
 		ID:           id,
 		PasswordHash: hash,
-	}); err != nil {
+	})
+	if err != nil {
 		return fmt.Errorf("update password: %w", err)
+	}
+	if rows == 0 {
+		return ErrNotFound
 	}
 
 	return nil
 }
 
 type UpdateUserInput struct {
+	ActorID  uuid.UUID
 	ID       string
 	Name     string
 	Role     db.UserRole
@@ -167,6 +195,9 @@ func (s *AuthService) UpdateUser(ctx context.Context, input UpdateUserInput) (db
 	}
 	if !input.Role.Valid() {
 		return db.User{}, fmt.Errorf("%w: valid role is required", ErrInvalidInput)
+	}
+	if input.ActorID != uuid.Nil && input.ActorID == id && input.Role != db.UserRoleAdmin {
+		return db.User{}, fmt.Errorf("%w: cannot change your own role", ErrInvalidInput)
 	}
 
 	password := strings.TrimSpace(input.Password)
@@ -193,10 +224,6 @@ func (s *AuthService) UpdateUser(ctx context.Context, input UpdateUserInput) (db
 	hash, err := auth.HashPassword(password)
 	if err != nil {
 		return db.User{}, fmt.Errorf("hash password: %w", err)
-	}
-
-	if s.pool == nil {
-		return db.User{}, fmt.Errorf("update user: auth service transaction pool is not configured")
 	}
 
 	user, err := withTx(ctx, s.pool, func(q *db.Queries) (db.User, error) {
