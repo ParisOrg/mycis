@@ -10,7 +10,7 @@
       {{ end }}
     </p>
     {{ if and .CurrentUser .CurrentUser.CanManageAssessments }}
-      <a class="btn btn-primary mt-6" href="/assessments/new">Create assessment</a>
+      <a class="btn mt-6" data-variant="primary" href="/assessments/new">Create assessment</a>
     {{ end }}
   </section>
 {{ else if .Dashboard }}
@@ -80,7 +80,7 @@
         <h2 class="dashboard-focus-title">{{ .Focus.Title }}</h2>
         <p class="dashboard-focus-body">{{ .Focus.Body }}</p>
         <div class="dashboard-focus-actions">
-          <a class="btn btn-primary btn-sm" href="{{ .Focus.ActionHref }}">{{ .Focus.ActionLabel }}</a>
+          <a class="btn" data-variant="primary" data-size="sm" href="{{ .Focus.ActionHref }}">{{ .Focus.ActionLabel }}</a>
         </div>
       </div>
 

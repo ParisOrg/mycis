@@ -16,16 +16,6 @@
             document.documentElement.classList.add('dark');
           }
         } catch (_) {}
-        const apply = dark => {
-          document.documentElement.classList.toggle('dark', dark);
-          try { localStorage.setItem('themeMode', dark ? 'dark' : 'light'); } catch (_) {}
-        };
-        document.addEventListener('basecoat:theme', (event) => {
-          const mode = event.detail?.mode;
-          apply(mode === 'dark' ? true
-               : mode === 'light' ? false
-               : !document.documentElement.classList.contains('dark'));
-        });
       })();
     </script>
     <script type="module" src="/assets/app.js"></script>
@@ -39,7 +29,7 @@
       <header class="sticky top-0 z-30 border-b border-border bg-background/80 backdrop-blur-md">
         <div class="flex h-14 items-center justify-between gap-4 px-6 lg:px-10">
           <div class="flex items-center gap-3">
-            <button class="btn btn-ghost btn-sm-icon lg:hidden" data-sidebar-trigger type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation">
+            <button class="btn lg:hidden" data-variant="ghost" data-size="icon-sm" data-sidebar-trigger type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation">
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
             </button>
             {{ if not .HideHeaderTitle }}
@@ -47,7 +37,7 @@
             {{ end }}
           </div>
           <div class="flex items-center gap-2">
-            <button class="theme-switcher btn btn-ghost btn-sm-icon" type="button" aria-label="Toggle theme" title="Toggle theme">
+            <button class="theme-switcher btn" data-variant="ghost" data-size="icon-sm" type="button" aria-label="Toggle theme" title="Toggle theme">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="dark:hidden"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="hidden dark:block"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
             </button>
@@ -60,7 +50,7 @@
       </main>
     </div>
 
-    <section id="toaster"></section>
+    <ol id="toaster" class="toaster"></ol>
   </body>
 </html>
 {{ end }}

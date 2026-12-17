@@ -1,7 +1,7 @@
 {{ define "sidebar" }}
 <nav aria-label="Sidebar navigation">
   <header>
-    <a href="/dashboard" class="btn-ghost p-2 h-12 w-full justify-start">
+    <a href="/dashboard" class="btn p-2 h-12 w-full justify-start" data-variant="ghost">
       <div class="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
       </div>
@@ -27,7 +27,7 @@
         <li>
           <div class="dropdown-menu block w-full">
             <button class="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Open account menu">
-              <div class="avatar avatar-sm shrink-0">
+              <div class="avatar shrink-0" data-size="sm">
                 <span class="flex h-full w-full items-center justify-center rounded-full bg-muted text-xs font-medium">{{ if .CurrentUser }}{{ avatarInitial .CurrentUser.Name }}{{ end }}</span>
               </div>
               <div class="grid min-w-0 flex-1 text-left text-sm leading-tight">

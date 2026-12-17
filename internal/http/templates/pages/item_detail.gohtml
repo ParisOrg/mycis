@@ -8,7 +8,7 @@
       {{ if .Detail.Item.Tags }}
         <div class="mt-3 flex flex-wrap gap-1.5">
           {{ range .Detail.Item.Tags }}
-            <span class="badge-outline text-xs">{{ tagLabel . }}</span>
+            <span class="badge text-xs" data-variant="outline">{{ tagLabel . }}</span>
           {{ end }}
         </div>
       {{ end }}
@@ -119,9 +119,9 @@
           </div>
         </div>
         <div class="flex items-center justify-end gap-3 border-t border-border px-5 py-3">
-          <a class="btn btn-ghost btn-sm" href="/assessments/{{ .Detail.Item.AssessmentID }}">Back</a>
+          <a class="btn" data-variant="ghost" data-size="sm" href="/assessments/{{ .Detail.Item.AssessmentID }}">Back</a>
           {{ if .CanEditItem }}
-            <button class="btn btn-primary btn-sm" type="submit">Save changes</button>
+            <button class="btn" data-variant="primary" data-size="sm" type="submit">Save changes</button>
           {{ end }}
         </div>
       </div>
@@ -169,7 +169,7 @@
             {{ template "csrf_field" . }}
             <input class="input w-full" name="label" type="text" placeholder="Label" />
             <input class="input w-full" name="url" type="url" placeholder="https://…" />
-            <button class="btn btn-secondary btn-sm" type="submit">Add evidence</button>
+            <button class="btn" data-variant="secondary" data-size="sm" type="submit">Add evidence</button>
           </form>
         {{ end }}
       </div>
@@ -193,7 +193,7 @@
           <form class="mt-3 space-y-2" action="/items/{{ .Detail.Item.ID }}/comments" method="post">
             {{ template "csrf_field" . }}
             <textarea class="textarea min-h-16 w-full" name="body" placeholder="Add context or review notes"></textarea>
-            <button class="btn btn-secondary btn-sm" type="submit">Add comment</button>
+            <button class="btn" data-variant="secondary" data-size="sm" type="submit">Add comment</button>
           </form>
         {{ end }}
       </div>

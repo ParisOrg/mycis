@@ -18,7 +18,7 @@
           </option>
         {{ end }}
       </select>
-      <button class="btn btn-secondary btn-sm shrink-0" type="submit">View</button>
+      <button class="btn shrink-0" data-variant="secondary" data-size="sm" type="submit">View</button>
     </form>
   </div>
 
@@ -37,7 +37,7 @@
           {{ .SelectedFramework.GroupCount }} control groups · {{ .SelectedFramework.ItemCount }} items
         </p>
       </div>
-      <span class="badge-outline text-xs mt-1 shrink-0">{{ .SelectedFramework.Status }}</span>
+      <span class="badge text-xs mt-1 shrink-0" data-variant="outline">{{ .SelectedFramework.Status }}</span>
     </div>
 
     {{/* Control groups list */}}

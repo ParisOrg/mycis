@@ -12,32 +12,19 @@ function bindSidebarTriggers() {
     return;
   }
 
-  const syncExpandedState = () => {
-    const expanded = sidebar.getAttribute("aria-hidden") !== "true";
-    triggers.forEach((trigger) => {
-      trigger.setAttribute("aria-expanded", expanded ? "true" : "false");
-    });
-  };
-
   triggers.forEach((trigger) => {
     trigger.addEventListener("click", () => {
-      document.dispatchEvent(new CustomEvent("basecoat:sidebar", { detail: { id: "sidebar" } }));
+      if (typeof sidebar.toggle === "function") {
+        sidebar.toggle();
+      }
     });
   });
-
-  const observer = new MutationObserver(syncExpandedState);
-  observer.observe(sidebar, {
-    attributes: true,
-    attributeFilter: ["aria-hidden"],
-  });
-
-  syncExpandedState();
 }
 
 function bindThemeSwitchers() {
   document.querySelectorAll(".theme-switcher").forEach((button) => {
     button.addEventListener("click", () => {
-      document.dispatchEvent(new CustomEvent("basecoat:theme", { detail: { mode: "toggle" } }));
+      window.basecoat?.theme?.toggle();
     });
   });
 }

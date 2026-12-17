@@ -3,16 +3,14 @@
     <script>
       document.addEventListener("DOMContentLoaded", () => {
         window.setTimeout(() => {
+          const toaster = document.getElementById("toaster");
+          if (!toaster || typeof toaster.toast !== "function") return;
           {{ range .Flashes }}
-            document.dispatchEvent(new CustomEvent("basecoat:toast", {
-              detail: {
-                config: {
-                  title: {{ if eq .Kind "error" }}"Error"{{ else }}"Success"{{ end }},
-                  description: "{{ .Message }}",
-                  category: {{ if eq .Kind "error" }}"error"{{ else }}"success"{{ end }}
-                }
-              }
-            }));
+            toaster.toast({
+              title: {{ if eq .Kind "error" }}"Error"{{ else }}"Success"{{ end }},
+              description: "{{ .Message }}",
+              category: {{ if eq .Kind "error" }}"error"{{ else }}"success"{{ end }}
+            });
           {{ end }}
         }, 0);
       });

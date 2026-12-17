@@ -1,4 +1,4 @@
-FROM node:22-alpine AS assets
+FROM node:26-alpine AS assets
 WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm install
@@ -6,7 +6,7 @@ COPY assets ./assets
 COPY internal/http/templates ./internal/http/templates
 RUN npm run build
 
-FROM golang:1.26-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum* ./
 RUN go mod download
@@ -14,7 +14,7 @@ COPY . .
 COPY --from=assets /app/public/assets ./public/assets
 RUN go build -o /out/app ./cmd/app
 
-FROM alpine:3.22
+FROM alpine:3.25
 WORKDIR /app
 RUN adduser -D -g '' appuser
 COPY --from=build /out/app /app/app

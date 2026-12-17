@@ -5,7 +5,7 @@
       <h2 class="section-heading">Active accounts</h2>
       <p class="mt-1 text-sm text-muted-foreground">Manage access and review password status across the workspace.</p>
     </div>
-    <button class="btn btn-primary btn-sm w-full sm:w-auto" type="button" data-dialog-open="create-user-dialog">
+    <button class="btn w-full sm:w-auto" data-variant="primary" data-size="sm" type="button" data-dialog-open="create-user-dialog">
       Create user
     </button>
   </div>
@@ -30,7 +30,9 @@
             {{ if and $.CurrentUser $.CurrentUser.CanManageUsers }}
               <td class="text-right">
                 <button
-                  class="btn btn-ghost btn-sm"
+                  class="btn"
+                  data-variant="ghost"
+                  data-size="sm"
                   type="button"
                   data-edit-user-trigger
                   data-dialog-open="edit-user-dialog"
@@ -84,9 +86,9 @@
     </section>
     <footer>
       <form method="dialog">
-        <button class="btn btn-outline btn-sm border-border text-foreground opacity-100 hover:bg-accent hover:text-accent-foreground" type="submit">Cancel</button>
+        <button class="btn border-border text-foreground opacity-100 hover:bg-accent hover:text-accent-foreground" data-variant="outline" data-size="sm" type="submit">Cancel</button>
       </form>
-      <button class="btn btn-primary btn-sm" type="submit" form="create-user-form">Create user</button>
+      <button class="btn" data-variant="primary" data-size="sm" type="submit" form="create-user-form">Create user</button>
     </footer>
   </div>
 </dialog>
@@ -132,9 +134,9 @@
     </section>
     <footer>
       <form method="dialog">
-        <button class="btn btn-outline btn-sm border-border text-foreground opacity-100 hover:bg-accent hover:text-accent-foreground" type="submit">Cancel</button>
+        <button class="btn border-border text-foreground opacity-100 hover:bg-accent hover:text-accent-foreground" data-variant="outline" data-size="sm" type="submit">Cancel</button>
       </form>
-      <button class="btn btn-primary btn-sm" type="submit" form="edit-user-form">Save changes</button>
+      <button class="btn" data-variant="primary" data-size="sm" type="submit" form="edit-user-form">Save changes</button>
     </footer>
   </div>
 </dialog>
