@@ -11,12 +11,29 @@ import (
 )
 
 const (
+	argonKeyLen uint32 = 32
+	saltLen            = 16
+)
+
+var (
 	argonTime    uint32 = 1
 	argonMemory  uint32 = 64 * 1024
 	argonThreads uint8  = 4
-	argonKeyLen  uint32 = 32
-	saltLen             = 16
 )
+
+// UseFastParamsForTest lowers Argon2id hashing cost for test suites and returns
+// a restore function that resets the production defaults.
+func UseFastParamsForTest() func() {
+	prevTime, prevMemory, prevThreads := argonTime, argonMemory, argonThreads
+	argonTime = 1
+	argonMemory = 64
+	argonThreads = 1
+	return func() {
+		argonTime = prevTime
+		argonMemory = prevMemory
+		argonThreads = prevThreads
+	}
+}
 
 func HashPassword(password string) (string, error) {
 	salt := make([]byte, saltLen)

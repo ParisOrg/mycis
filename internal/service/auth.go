@@ -66,6 +66,10 @@ func (s *AuthService) ListUsers(ctx context.Context) ([]db.User, error) {
 	return s.queries.ListUsers(ctx)
 }
 
+func (s *AuthService) ListUserOptions(ctx context.Context) ([]db.ListUserOptionsRow, error) {
+	return s.queries.ListUserOptions(ctx)
+}
+
 func (s *AuthService) CreateUser(ctx context.Context, name, email string, role db.UserRole) (db.User, string, error) {
 	password, err := auth.GeneratePassword(20)
 	if err != nil {

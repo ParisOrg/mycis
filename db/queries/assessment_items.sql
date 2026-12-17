@@ -10,7 +10,6 @@ SELECT
   ai.score,
   ai.priority,
   ai.due_date,
-  cr.notes,
   ai.blocked_reason,
   ai.validated_at,
   ai.validated_by,

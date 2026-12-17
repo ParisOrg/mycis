@@ -47,6 +47,41 @@ func (q *Queries) CreateAuditLog(ctx context.Context, arg CreateAuditLogParams) 
 	return err
 }
 
+const createBulkAuditLogs = `-- name: CreateBulkAuditLogs :exec
+INSERT INTO audit_log (
+  entity_type,
+  entity_id,
+  action,
+  actor_user_id,
+  payload_json
+)
+SELECT
+  $1::text,
+  unnest($2::uuid[]),
+  $3::text,
+  $4::uuid,
+  $5::jsonb
+`
+
+type CreateBulkAuditLogsParams struct {
+	EntityType  string      `json:"entity_type"`
+	EntityIds   []uuid.UUID `json:"entity_ids"`
+	Action      string      `json:"action"`
+	ActorUserID uuid.UUID   `json:"actor_user_id"`
+	PayloadJson []byte      `json:"payload_json"`
+}
+
+func (q *Queries) CreateBulkAuditLogs(ctx context.Context, arg CreateBulkAuditLogsParams) error {
+	_, err := q.db.Exec(ctx, createBulkAuditLogs,
+		arg.EntityType,
+		arg.EntityIds,
+		arg.Action,
+		arg.ActorUserID,
+		arg.PayloadJson,
+	)
+	return err
+}
+
 const createComment = `-- name: CreateComment :one
 INSERT INTO comments (
   control_record_id,

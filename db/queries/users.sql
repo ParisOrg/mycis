@@ -35,6 +35,20 @@ ORDER BY CASE role
 END,
 name ASC;
 
+-- name: ListUserOptions :many
+SELECT
+  id,
+  name,
+  role
+FROM users
+ORDER BY CASE role
+  WHEN 'admin' THEN 0
+  WHEN 'assessment_manager' THEN 1
+  WHEN 'editor' THEN 2
+  ELSE 3
+END,
+name ASC;
+
 -- name: UpdateUserPassword :execrows
 UPDATE users
 SET password_hash = $2,

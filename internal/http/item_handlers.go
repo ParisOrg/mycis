@@ -20,18 +20,23 @@ func (s *Server) itemDetailPage(c *echo.Context) error {
 	if err != nil {
 		return renderServiceError(c, err)
 	}
-	users, err := s.services.Auth.ListUsers(c.Request().Context())
-	if err != nil {
-		return renderServiceError(c, err)
+	currentUser := s.currentUser(c)
+	canManageAssessments := currentUser != nil && currentUser.CanManageAssessments()
+
+	var users []db.ListUserOptionsRow
+	if canManageAssessments {
+		users, err = s.services.Auth.ListUserOptions(c.Request().Context())
+		if err != nil {
+			return renderServiceError(c, err)
+		}
 	}
 
-	currentUser := s.currentUser(c)
 	return s.render(c, "item_show", ItemDetailPageData{
 		BaseData:             s.baseData(c, detail.Item.ItemCode+" · "+detail.Item.ItemTitle, "assessments"),
 		Detail:               detail,
 		Users:                users,
 		CanEditItem:          canEditItem(currentUser, detail.Item),
-		CanManageAssessments: currentUser != nil && currentUser.CanManageAssessments(),
+		CanManageAssessments: canManageAssessments,
 	})
 }
 

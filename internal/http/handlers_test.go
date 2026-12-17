@@ -301,3 +301,75 @@ func TestFlashServiceErrorHidesInternalErrors(t *testing.T) {
 		t.Fatalf("expected generic fallback for internal error, got %q", got)
 	}
 }
+
+func TestFilterAssessmentItemsMatchesComposedFilters(t *testing.T) {
+	t.Parallel()
+
+	ownerID := uuid.New()
+	reviewerID := uuid.New()
+	isTrue := true
+	isFalse := false
+	group := "1"
+	tag := "ig1"
+	status := string(db.AssessmentItemStatusInProgress)
+	ownerStr := ownerID.String()
+	reviewerStr := reviewerID.String()
+
+	items := []db.ListAssessmentItemsRow{
+		{
+			ItemCode:       "1.1",
+			GroupCode:      "1",
+			Tags:           []string{"ig1", "ig2"},
+			Status:         db.AssessmentItemStatusInProgress,
+			OwnerUserID:    uuidToPG(ownerID),
+			ReviewerUserID: uuidToPG(reviewerID),
+			IsOverdue:      &isTrue,
+		},
+		{
+			ItemCode:       "1.2",
+			GroupCode:      "1",
+			Tags:           []string{"ig1"},
+			Status:         db.AssessmentItemStatusInProgress,
+			OwnerUserID:    uuidToPG(ownerID),
+			ReviewerUserID: uuidToPG(reviewerID),
+			IsOverdue:      &isFalse,
+		},
+		{
+			ItemCode:  "2.1",
+			GroupCode: "2",
+			Tags:      []string{"ig2"},
+			Status:    db.AssessmentItemStatusNotStarted,
+		},
+	}
+
+	got := filterAssessmentItems(items, service.AssessmentItemFilters{
+		GroupCode:      &group,
+		Tag:            &tag,
+		Status:         &status,
+		OwnerUserID:    &ownerStr,
+		ReviewerUserID: &reviewerStr,
+		Overdue:        &isTrue,
+	})
+	if len(got) != 1 || got[0].ItemCode != "1.1" {
+		t.Fatalf("unexpected filtered items: %+v", got)
+	}
+}
+
+func TestFilterAssessmentItemsUnassignedExcludesClosedItems(t *testing.T) {
+	t.Parallel()
+
+	ownerID := uuid.New()
+	unassigned := true
+
+	items := []db.ListAssessmentItemsRow{
+		{ItemCode: "open-unassigned", Status: db.AssessmentItemStatusNotStarted},
+		{ItemCode: "open-assigned", Status: db.AssessmentItemStatusInProgress, OwnerUserID: uuidToPG(ownerID)},
+		{ItemCode: "validated-unassigned", Status: db.AssessmentItemStatusValidated},
+		{ItemCode: "na-unassigned", Status: db.AssessmentItemStatusNotApplicable},
+	}
+
+	got := filterAssessmentItems(items, service.AssessmentItemFilters{Unassigned: &unassigned})
+	if len(got) != 1 || got[0].ItemCode != "open-unassigned" {
+		t.Fatalf("unexpected unassigned items: %+v", got)
+	}
+}
